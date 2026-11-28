@@ -8,12 +8,13 @@
 // GET (quick test / direct link):
 //   ?type=proposal&company=Acme&clientName=Jane&format=pdf
 //
-// Optional shared-secret guard (only enforced if the env var is set):
+// Auth (lib/security/apiGuard.ts): a matching shared secret, or a signed-in user with permission:
 //   header:  Authorization: Bearer <DOCUMENTS_SECRET | CRON_SECRET>
 
 import { NextRequest, NextResponse } from "next/server";
 import { docResponseHeaders, generateDocument } from "@/lib/documents/generate";
 import type { DocFormat, DocInput, DocService, DocType } from "@/lib/documents/types";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -26,14 +27,9 @@ const DOC_TYPES: DocType[] = [
   "amc",
 ];
 
-function checkAuth(req: NextRequest): NextResponse | null {
-  const secret = process.env.DOCUMENTS_SECRET ?? process.env.CRON_SECRET;
-  if (!secret) return null; // open in dev when unset
-  const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  return null;
+async function checkAuth(req: NextRequest): Promise<NextResponse | null> {
+  const g = await guardApiRequest(req, { secrets: ["DOCUMENTS_SECRET", "CRON_SECRET"], resource: "deals", action: "read" });
+  return g.ok ? null : g.response;
 }
 
 function isDocType(value: unknown): value is DocType {
@@ -96,7 +92,7 @@ function respond(input: DocInput, format: DocFormat): NextResponse {
 }
 
 export async function POST(req: NextRequest) {
-  const unauthorized = checkAuth(req);
+  const unauthorized = await checkAuth(req);
   if (unauthorized) return unauthorized;
 
   try {
@@ -130,7 +126,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  const unauthorized = checkAuth(req);
+  const unauthorized = await checkAuth(req);
   if (unauthorized) return unauthorized;
 
   try {

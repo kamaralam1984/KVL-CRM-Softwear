@@ -30,3 +30,24 @@ export function getCurrentUserName(): string | undefined {
     return undefined;
   }
 }
+
+/** Name / email / role of the signed-in user, from the persisted `crm_user` session. */
+export function getCurrentUserProfile(): { name: string; email: string; role: string } {
+  const empty = { name: "", email: "", role: "" };
+  if (typeof window === "undefined") return empty;
+  try {
+    const raw = localStorage.getItem("crm_user");
+    if (!raw) return empty;
+    const u = JSON.parse(raw) as { name?: unknown; email?: unknown; role?: unknown };
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    return { name: str(u?.name), email: str(u?.email), role: str(u?.role) };
+  } catch {
+    return empty;
+  }
+}
+
+/** `Authorization` header carrying the signed-in user's session token, for dashboard → API calls. */
+export function authHeaders(): Record<string, string> {
+  const token = getAccessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}

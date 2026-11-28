@@ -7,7 +7,8 @@
 // a clear "not configured" state instead of a broken redirect.
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, assertCanStrict } from "@/lib/security/requireAction";
+import { issueOAuthState, consumeOAuthState } from "@/lib/security/oauthState";
 
 // Note: getRazorpayConnectUrl/exchangeRazorpayCode are deliberately NOT
 // RBAC-gated here — they're driven by a browser redirect round-trip through
@@ -24,7 +25,12 @@ function callbackUrl(redirectOrigin: string): string {
 
 export async function getRazorpayConnectUrl(
   redirectOrigin: string,
-): Promise<{ configured: boolean; url?: string }> {
+  accessToken?: string,
+): Promise<{ configured: boolean; url?: string; error?: string }> {
+  // Linking an external account is an admin action; the random state ties the callback to this browser.
+  if (!(await assertCanStrict(accessToken, "settings", "update"))) {
+    return { configured: true, error: "Only an admin can connect Razorpay." };
+  }
   const clientId = process.env.RAZORPAY_CLIENT_ID;
   if (!clientId) return { configured: false };
   const params = new URLSearchParams({
@@ -32,7 +38,7 @@ export async function getRazorpayConnectUrl(
     client_id: clientId,
     redirect_uri: callbackUrl(redirectOrigin),
     scope: "read_write",
-    state: "kvl-crm-settings",
+    state: await issueOAuthState("razorpay"),
   });
   return { configured: true, url: `${RAZORPAY_AUTHORIZE_URL}?${params.toString()}` };
 }
@@ -40,7 +46,11 @@ export async function getRazorpayConnectUrl(
 export async function exchangeRazorpayCode(
   code: string,
   redirectOrigin: string,
+  state: string | null,
 ): Promise<{ ok: boolean; error?: string }> {
+  if (!(await consumeOAuthState("razorpay", state))) {
+    return { ok: false, error: "invalid_state" };
+  }
   const clientId = process.env.RAZORPAY_CLIENT_ID;
   const clientSecret = process.env.RAZORPAY_CLIENT_SECRET;
   if (!clientId || !clientSecret) return { ok: false, error: "Razorpay is not configured on this server." };

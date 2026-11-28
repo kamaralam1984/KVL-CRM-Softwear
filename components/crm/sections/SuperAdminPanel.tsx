@@ -21,6 +21,7 @@ import {
 import PricingManager from "@/components/crm/sections/PricingManager";
 import { loadUsers, type ManagedUser } from "@/lib/appConfig";
 import Modal from "@/components/ui/modal";
+import { getCurrentUserProfile } from "@/lib/security/clientSession";
 import { getTenants, saveTenant, deleteTenant } from "@/lib/whitelabel/store";
 import type { Tenant } from "@/lib/whitelabel/types";
 
@@ -113,26 +114,19 @@ const tenantInputCls = "w-full bg-white/[0.04] border border-white/[0.08] rounde
 ══════════════════════════════════════════════════════════ */
 export default function SuperAdminPanel() {
   const [tab,     setTab]     = useState<TabId>("overview");
-  const [cfg,     setCfg]     = useState<SuperAdminConfig>(loadSAConfig());
-  const [wl,      setWl]      = useState<WhiteLabelConfig>(loadWhiteLabel());
-  const [users,   setUsers]   = useState<ManagedUser[]>([]);
+  const [cfg,     setCfg]     = useState<SuperAdminConfig>(loadSAConfig);
+  const [wl,      setWl]      = useState<WhiteLabelConfig>(loadWhiteLabel);
+  const [users,   setUsers]   = useState<ManagedUser[]>(loadUsers);
   const [saved,   setSaved]   = useState(false);
   const [search,  setSearch]  = useState("");
   const [planFilter, setPlanFilter] = useState<PlanId | "all">("all");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editingPlan, setEditingPlan] = useState<string | null>(null);
 
-  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [tenants, setTenants] = useState<Tenant[]>(getTenants);
   const [showTenantModal, setShowTenantModal] = useState(false);
   const [tenantForm, setTenantForm] = useState<TenantFormState>(emptyTenantForm);
   const [editingTenantId, setEditingTenantId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setCfg(loadSAConfig());
-    setWl(loadWhiteLabel());
-    setUsers(loadUsers());
-    setTenants(getTenants());
-  }, []);
 
   const handleSave = () => {
     saveSAConfig(cfg);
@@ -788,7 +782,7 @@ export default function SuperAdminPanel() {
             <input
               value={wl.footerText}
               onChange={e => setWl(w => ({ ...w, footerText: e.target.value }))}
-              placeholder="© 2025 Maxness · FreedomWithAI. All rights reserved."
+              placeholder="© Maxness. All rights reserved."
               className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-violet-500/50 transition-colors"
             />
           </Card>
@@ -963,7 +957,7 @@ export default function SuperAdminPanel() {
           <Card title="Super Admin Credentials" icon={Shield}>
             <div className="space-y-2 text-xs">
               {[
-                { label: "Login Email",    val: "kamaralam137@gmail.com" },
+                { label: "Login Email",    val: getCurrentUserProfile().email || "—" },
                 { label: "Password",       val: "••••••••••" },
                 { label: "Role",           val: "Super Admin" },
                 { label: "Plan",           val: "Enterprise (all features)" },

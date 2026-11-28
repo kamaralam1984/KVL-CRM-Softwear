@@ -1,7 +1,10 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { useHydrated } from "@/lib/hooks/useHydrated";
 import { hydrateActiveFromDb } from "@/lib/automation/store";
 import { getAccessToken } from "@/lib/security/clientSession";
+import { syncSessionCookie } from "@/lib/actions/authSession";
+import { isAuthEnabled } from "@/lib/auth/client";
 import { AnimatePresence, motion } from "framer-motion";
 import { Globe, AlertTriangle } from "lucide-react";
 import MobileNav from "@/components/crm/MobileNav";
@@ -34,13 +37,12 @@ import Social from "@/components/crm/sections/Social";
 import SEO from "@/components/crm/sections/SEO";
 import AdminPanel from "@/components/crm/sections/AdminPanel";
 import SuperAdminPanel from "@/components/crm/sections/SuperAdminPanel";
-import KVlChat from "@/components/crm/sections/KVlChat";
-import KVlMail from "@/components/crm/sections/KVlMail";
 import KVlHelpdesk from "@/components/crm/sections/KVlHelpdesk";
 import KVlCommerce from "@/components/crm/sections/KVlCommerce";
 import KVlPages from "@/components/crm/sections/KVlPages";
 import WebsiteAnalyzer from "@/components/crm/sections/WebsiteAnalyzer";
 import OpportunityFinder from "@/components/crm/sections/OpportunityFinder";
+import BusinessSearch from "@/components/crm/sections/BusinessSearch";
 import SalesAssistant from "@/components/crm/sections/SalesAssistant";
 import ProposalGenerator from "@/components/crm/sections/ProposalGenerator";
 import AcquisitionOverview from "@/components/crm/sections/AcquisitionOverview";
@@ -87,6 +89,7 @@ const sectionMap: Record<string, React.ComponentType> = {
   social:      Social,
   seo:         SEO,
   analyzer:    WebsiteAnalyzer,
+  bizsearch: BusinessSearch,
   opportunity: OpportunityFinder,
   salesassistant: SalesAssistant,
   proposals:   ProposalGenerator,
@@ -101,8 +104,6 @@ const sectionMap: Record<string, React.ComponentType> = {
   settings:    Settings,
   admin:       AdminPanel,
   superadmin:  SuperAdminPanel,
-  velorachat:  KVlChat,
-  veloramail:  KVlMail,
   helpdesk:    KVlHelpdesk,
   commerce:    KVlCommerce,
   velorapages: KVlPages,
@@ -128,9 +129,28 @@ export default function CRMApp() {
 }
 
 function CRMAppInner() {
-  const [user, setUser]                     = useState<AuthUser | null>(null);
-  const [view, setView]                     = useState<AppView>("landing");
-  const [activeSection, setActiveSection]   = useState("dashboard");
+  const hydrated = useHydrated();
+  // `undefined` = not changed since page load, so the session saved in localStorage applies.
+  const [userState, setUser]                = useState<AuthUser | null | undefined>(undefined);
+  const [viewState, setView]                = useState<AppView | null>(null);
+  /* Land on Settings after the Razorpay Connect OAuth redirect so the connection banner is visible
+     (the dashboard is never server-rendered, so reading the URL here can't cause a hydration mismatch). */
+  const [activeSection, setActiveSection]   = useState(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).has("razorpay") ? "settings" : "dashboard");
+  /* Restore session from localStorage once hydrated (theme itself is restored by
+     ThemeProvider). Deliberately NOT gated behind a "checked yet?" flag that
+     blanks the first render — the landing page renders immediately (real
+     server-rendered HTML for SEO/scanners/perceived load), and swaps to the
+     dashboard a moment later for an already-logged-in visitor. */
+  const savedUser = useMemo<AuthUser | null>(() => {
+    if (!hydrated) return null;
+    try {
+      const saved = localStorage.getItem("crm_user");
+      return saved ? (JSON.parse(saved) as AuthUser) : null;
+    } catch { return null; }
+  }, [hydrated]);
+  const user = userState === undefined ? savedUser : userState;
+  const view: AppView = viewState ?? (user ? "app" : "landing");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [aiOpen, setAiOpen]                 = useState(false);
   const [drawerOpen, setDrawerOpen]         = useState(false);
@@ -142,6 +162,30 @@ function CRMAppInner() {
     if (userId) hydrateActiveFromDb(getAccessToken()).catch(() => {});
   }, [userId]);
 
+  // Mirror the session token into the httpOnly cookie server actions authorize with, and
+  // hold the dashboard until it's in place so its first data requests aren't rejected.
+  const sessionToken = user?.accessToken ?? null;
+  const [syncedToken, setSyncedToken] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!sessionToken) return;
+    let alive = true;
+    syncSessionCookie(sessionToken)
+      .catch(() => true) // network hiccup: don't sign the user out for it
+      .then((valid) => {
+        if (!alive) return;
+        // A saved session the server rejects (expired, or a demo session once a real
+        // database is connected) would leave a dashboard whose every request fails.
+        if (!valid && isAuthEnabled()) {
+          try { localStorage.removeItem("crm_user"); } catch { /* ignore */ }
+          setUser(null);
+          setView("auth");
+        }
+        setSyncedToken(sessionToken);
+      });
+    return () => { alive = false; };
+  }, [sessionToken]);
+  const sessionReady = !sessionToken || syncedToken === sessionToken;
+
   // Mirror the theme on <html> so portalled UI (modals, native <select> lists) outside
   // the wrapper div below is themed too.
   useEffect(() => {
@@ -151,24 +195,9 @@ function CRMAppInner() {
   }, [darkMode]);
   const [saConfig, setSaConfig]             = useState(() => loadSAConfig());
 
-  /* Restore session from localStorage on mount (theme itself is restored by
-     ThemeProvider). Deliberately NOT gated behind a "checked yet?" flag that
-     blanks the first render — the landing page renders immediately (real
-     server-rendered HTML for SEO/scanners/perceived load), and swaps to the
-     dashboard a moment later for an already-logged-in visitor. */
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("crm_user");
-      if (saved) { setUser(JSON.parse(saved)); setView("app"); }
-    } catch { /* ignore */ }
-  }, []);
-
-  /* Land on Settings after the Razorpay Connect OAuth redirect so the connection banner is visible */
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("razorpay")) setActiveSection("settings");
-  }, []);
 
   const handleLogout = () => {
+    syncSessionCookie(null).catch(() => {});
     localStorage.removeItem("crm_user");
     setUser(null);
     setActiveSection("dashboard");
@@ -215,6 +244,15 @@ function CRMAppInner() {
           <Auth onAuth={(u) => { setUser(u); setView("app"); }} onBack={() => setView("landing")} />
         </motion.div>
       </AnimatePresence>
+    );
+  }
+
+  if (!sessionReady) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-[#080c14]" role="status" aria-live="polite">
+        <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-[#D4AF37] animate-spin" />
+        <span className="sr-only">Loading your workspace…</span>
+      </div>
     );
   }
 

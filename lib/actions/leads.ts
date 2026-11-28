@@ -3,10 +3,12 @@ import { getDb } from "@/lib/db";
 import { leads as seedLeads } from "@/lib/data";
 import { dispatchWebhookEvent } from "@/lib/webhooks/dispatch";
 import { enrollLead, endFollowUp } from "@/lib/followup/engine";
+import { requirePermission, currentSession } from "@/lib/security/requireAction";
 
 export type Lead = (typeof seedLeads)[number];
 
 export async function getLeads(): Promise<Lead[]> {
+  await requirePermission("leads", "read");
   const db = getDb();
   const { data, error } = await db
     .from("leads")
@@ -23,6 +25,7 @@ export async function getLeads(): Promise<Lead[]> {
 // leads without widening every other Lead consumer. Omitted = DB default
 // ('kvl-default'), so manually-created leads from the core CRM UI need no changes.
 export async function createLead(lead: Omit<Lead, "id"> & { site_id?: string }): Promise<Lead> {
+  await requirePermission("leads", "create");
   const db = getDb();
   const { data, error } = await db
     .from("leads")
@@ -37,6 +40,7 @@ export async function createLead(lead: Omit<Lead, "id"> & { site_id?: string }):
 }
 
 export async function updateLead(id: number, patch: Partial<Lead>): Promise<Lead> {
+  await requirePermission("leads", "update");
   const db = getDb();
   const { data, error } = await db
     .from("leads")
@@ -50,8 +54,21 @@ export async function updateLead(id: number, patch: Partial<Lead>): Promise<Lead
   return data as Lead;
 }
 
+// Only Admin / Super Admin hold leads:delete (lib/security/rbac.ts). The full lead is
+// archived to `deleted_leads` (with who + when) before removal, so details are never lost.
 export async function deleteLead(id: number): Promise<void> {
+  await requirePermission("leads", "delete");
+  const session = await currentSession();
   const db = getDb();
+  const { data: row, error: readErr } = await db.from("leads").select("*").eq("id", id).maybeSingle();
+  if (readErr) throw new Error(readErr.message);
+  if (!row) return;
+  const { error: archiveErr } = await db.from("deleted_leads").insert({
+    lead_id: id,
+    data: row,
+    deleted_by: session ? `${session.userId} (${session.role})` : "system",
+  });
+  if (archiveErr) throw new Error(`Lead not deleted — could not archive it first: ${archiveErr.message}`);
   const { error } = await db.from("leads").delete().eq("id", id);
   if (error) throw new Error(error.message);
 }

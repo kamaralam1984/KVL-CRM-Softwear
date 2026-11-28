@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, Loader2, CheckCircle2, AlertTriangle, X } from "lucide-react";
+import { getAccessToken } from "@/lib/security/clientSession";
 
 type RunResult = {
   ok?: boolean;
@@ -9,6 +10,7 @@ type RunResult = {
   afterDedupe?: number;
   saved?: number;
   usedMockData?: boolean;
+  skippedMock?: number;
   outreach?: { length: number };
   error?: string;
 };
@@ -21,21 +23,13 @@ export default function GenerateLeadsButton() {
     setLoading(true);
     setResult(null);
     try {
+      // A manual run sources + scores leads and queues call tasks; the server decides
+      // targeting (LEADGEN_* env) and never sends automatic messages from a click.
+      const token = getAccessToken();
       const res = await fetch("/api/leadgen/run", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // Keep the manual run snappy: generate + queue call tasks (instant).
-        // The daily cron does the full email/WhatsApp outreach.
-        body: JSON.stringify({
-          outreach: {
-            channels: ["call"],
-            sender: {
-              senderName: "Animesh",
-              senderCompany: "FreedomWithAI",
-              offer: "An AI CRM that finds and follows up with leads automatically",
-            },
-          },
-        }),
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({}),
       });
       const data = (await res.json()) as RunResult;
       setResult(data);
@@ -109,12 +103,12 @@ export default function GenerateLeadsButton() {
                 </div>
                 {result.usedMockData && (
                   <p className="mt-3 text-[10px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2 py-1.5 leading-relaxed">
-                    Demo data — add GOOGLE_MAPS_API_KEY and DATABASE_URL for real leads.
+                    {result.skippedMock ?? 0} sample leads were discarded — a lead source has no API key yet. Add GOOGLE_MAPS_API_KEY to find real local businesses.
                   </p>
                 )}
                 {!result.usedMockData && result.saved === 0 && (
                   <p className="mt-3 text-[10px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2 py-1.5 leading-relaxed">
-                    Saved 0 — set DATABASE_URL to persist leads.
+                    No new leads this run — everything found was already in your CRM.
                   </p>
                 )}
               </>

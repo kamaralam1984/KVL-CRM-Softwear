@@ -1,10 +1,12 @@
 "use server";
 import { getDb } from "@/lib/db";
 import { emailCampaigns as seedCampaigns } from "@/lib/data";
+import { requirePermission } from "@/lib/security/requireAction";
 
 export type EmailCampaign = (typeof seedCampaigns)[number];
 
 export async function getEmailCampaigns(): Promise<EmailCampaign[]> {
+  await requirePermission("email", "read");
   const db = getDb();
   const { data, error } = await db
     .from("email_campaigns")
@@ -16,6 +18,7 @@ export async function getEmailCampaigns(): Promise<EmailCampaign[]> {
 }
 
 export async function createEmailCampaign(campaign: Omit<EmailCampaign, "id">): Promise<EmailCampaign> {
+  await requirePermission("email", "create");
   const db = getDb();
   const { data, error } = await db
     .from("email_campaigns")
@@ -27,6 +30,7 @@ export async function createEmailCampaign(campaign: Omit<EmailCampaign, "id">): 
 }
 
 export async function updateEmailCampaign(id: number, patch: Partial<EmailCampaign>): Promise<EmailCampaign> {
+  await requirePermission("email", "update");
   const db = getDb();
   const { data, error } = await db
     .from("email_campaigns")
@@ -39,6 +43,7 @@ export async function updateEmailCampaign(id: number, patch: Partial<EmailCampai
 }
 
 export async function deleteEmailCampaign(id: number): Promise<void> {
+  await requirePermission("email", "delete");
   const db = getDb();
   const { error } = await db.from("email_campaigns").delete().eq("id", id);
   if (error) throw new Error(error.message);

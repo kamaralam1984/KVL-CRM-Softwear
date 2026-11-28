@@ -7,7 +7,7 @@
 // cross-device source of truth.
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { createRazorpayPlan, createRazorpaySubscription } from "@/lib/payments/razorpay";
 import type { Tenant } from "@/lib/whitelabel/types";
 
@@ -42,6 +42,7 @@ export async function getDbTenants(accessToken?: string): Promise<Tenant[]> {
 // Fire-and-forget target for lib/whitelabel/store.ts::saveTenant — upserts by
 // slug. Never throws.
 export async function upsertDbTenant(tenant: Tenant): Promise<void> {
+  await requirePermission("whitelabel", "create");
   try {
     const db = getDb();
     const { error } = await db.from("tenants").upsert({
@@ -57,6 +58,7 @@ export async function upsertDbTenant(tenant: Tenant): Promise<void> {
 }
 
 export async function deleteDbTenant(slug: string): Promise<void> {
+  await requirePermission("whitelabel", "delete");
   try {
     const db = getDb();
     const { error } = await db.from("tenants").delete().eq("slug", slug);

@@ -6,7 +6,7 @@
 // keeps working unchanged even when the database is unavailable.
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { WORKFLOWS as SEED_WORKFLOWS } from "@/lib/automation/engine";
 import type { RunStep, WorkflowRun } from "@/lib/automation/store";
 
@@ -97,6 +97,7 @@ export async function getWorkflowRuns(limit = 200, accessToken?: string): Promis
 // Fire-and-forget target for store.ts's addRun — never throws, so a run is
 // never lost even in demo mode (no database configured).
 export async function recordWorkflowRun(run: WorkflowRun): Promise<void> {
+  await requirePermission("automation", "create");
   try {
     const db = getDb();
     const { data: wf } = await db.from("workflows").select("id").eq("key", run.workflowId).maybeSingle();

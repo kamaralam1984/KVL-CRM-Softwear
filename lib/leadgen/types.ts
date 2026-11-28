@@ -62,7 +62,8 @@ export type LeadSource =
   | "csv_import"
   | "api_import"
   | "form_submission"
-  | "webinar_registration";
+  | "webinar_registration"
+  | "openstreetmap";
 
 // The finished, scored lead — shaped to match the CRM `leads` table.
 export type ScoredLead = {
@@ -80,4 +81,9 @@ export type ScoredLead = {
   tags: string[];
   source: LeadSource;
   reason?: string;           // AI's one-line justification for the score
+  // What we learned about the business (saved to the CRM so the team can act on it).
+  website?: string;
+  address?: string;
+  category?: string;
+  notes?: string;            // business insight + suggested pitch
 };

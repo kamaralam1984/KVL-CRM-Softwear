@@ -7,6 +7,7 @@
 
 import { getDb } from "@/lib/db";
 import webpush from "web-push";
+import { requirePermission } from "@/lib/security/requireAction";
 
 interface SubscriptionRow {
   id: number;
@@ -31,6 +32,7 @@ function vapidConfigured(): boolean {
 // triggered from the (site-unaware) Admin Panel Growth Channels card would
 // also reach every other embedded site's opted-in visitors.
 export async function getPushSubscriberCount(siteId?: string): Promise<number> {
+  await requirePermission("marketing", "read");
   try {
     const db = getDb();
     let query = db.from("push_subscriptions").select("id", { count: "exact", head: true }).is("revoked_at", null);
@@ -47,6 +49,7 @@ export async function getPushSubscriberCount(siteId?: string): Promise<number> {
  * Self-pruning: a 404/410 send failure means the subscription is dead, so it's
  * marked revoked rather than retried on the next broadcast. */
 export async function sendPushBroadcast(title: string, body: string, url: string, siteId?: string): Promise<PushBroadcastResult> {
+  await requirePermission("marketing", "create");
   if (!vapidConfigured()) return { configured: false, sent: 0, failed: 0 };
 
   try {

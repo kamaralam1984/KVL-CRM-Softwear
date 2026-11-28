@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import AnalyticsTracker from "@/lib/tracking/sdk/AnalyticsTracker";
 import ConsentBanner from "@/lib/tracking/sdk/ConsentBanner";
+import { COPYRIGHT } from "@/lib/siteContact";
 
 // True WhatsApp brand green — used only on the WhatsApp CRM category, since
 // that's the one section with a real platform tie (every other category
@@ -187,7 +188,7 @@ export default function FeaturesPage() {
             <Link key={l} href={h} className="hover:text-white transition-colors">{l}</Link>
           ))}
         </div>
-        © 2025 Maxness · FreedomWithAI. All rights reserved.
+        {COPYRIGHT}
       </footer>
     </div>
   );

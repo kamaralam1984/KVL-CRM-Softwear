@@ -5,6 +5,7 @@
 import { getDb } from "@/lib/db";
 import type { CampaignTouchpoint } from "@/lib/attribution/types";
 import type { VisitorEvent } from "@/lib/tracking/types";
+import { requirePermission } from "@/lib/security/requireAction";
 
 export interface VisitorJourneyLink {
   leadId: number;
@@ -19,6 +20,7 @@ export interface VisitorJourney {
 }
 
 export async function getVisitorJourney(visitorId: string): Promise<VisitorJourney> {
+  await requirePermission("leads", "read");
   const db = getDb();
 
   const [touchpointsRes, eventsRes, linkRes] = await Promise.all([

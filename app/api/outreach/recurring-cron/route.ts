@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { sendWhatsApp, sendSms, isWhatsAppReady } from "@/lib/messaging/send";
 import { birthdayMessage } from "@/lib/outreach/templates/seasonal";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -17,13 +18,8 @@ async function sendToCustomer(phone: string, message: string): Promise<boolean> 
 }
 
 export async function POST(req: NextRequest) {
-  const secret = process.env.OUTREACH_RECURRING_CRON_SECRET ?? process.env.CRON_SECRET;
-  if (secret) {
-    const auth = req.headers.get("authorization");
-    if (auth !== `Bearer ${secret}`) {
-      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-    }
-  }
+  const guard = await guardApiRequest(req, { secrets: ["OUTREACH_RECURRING_CRON_SECRET", "CRON_SECRET"] });
+  if (!guard.ok) return guard.response;
 
   try {
     const db = getDb();

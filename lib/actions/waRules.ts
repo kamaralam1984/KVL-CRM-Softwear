@@ -2,7 +2,7 @@
 // Auto-reply rules — server actions for the Auto Reply tab (RBAC resource "automation").
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { getCommsSettings } from "@/lib/comms/settings";
 import { isWithinBusinessHours, nextOpeningLabel } from "@/lib/comms/hours";
 import { matchRule, renderRule, type AutoRule } from "@/lib/comms/rules";
@@ -12,12 +12,14 @@ const ok = (t: string | undefined, a: "read" | "create" | "update" | "delete") =
 export type AutoRuleInput = { id?: string; name: string; keywords: string; match: AutoRule["match"]; response: string; when_open: AutoRule["when_open"]; priority: number; active: boolean };
 
 export async function listAutoRules(token?: string): Promise<AutoRule[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   const { data } = await getDb().from("wa_auto_rules").select("*").order("priority").order("created_at").limit(500);
   return (data ?? []) as AutoRule[];
 }
 
 export async function saveAutoRule(r: AutoRuleInput, token?: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await ok(token, r.id ? "update" : "create"))) return { ok: false, error: "Forbidden" };
   if (!r.keywords.trim()) return { ok: false, error: "Add at least one keyword." };
   if (!r.response.trim()) return { ok: false, error: "Write the reply." };
@@ -28,12 +30,14 @@ export async function saveAutoRule(r: AutoRuleInput, token?: string): Promise<{ 
 }
 
 export async function toggleAutoRule(id: string, active: boolean, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await ok(token, "update"))) return false;
   const { error } = await getDb().from("wa_auto_rules").update({ active }).eq("id", id);
   return !error;
 }
 
 export async function deleteAutoRule(id: string, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "delete", token);
   if (!(await ok(token, "delete"))) return false;
   const { error } = await getDb().from("wa_auto_rules").delete().eq("id", id);
   return !error;
@@ -41,6 +45,7 @@ export async function deleteAutoRule(id: string, token?: string): Promise<boolea
 
 /** "What would the bot answer to this message right now?" — no message is sent. */
 export async function testAutoRules(message: string, token?: string): Promise<{ matched: boolean; rule?: string; reply?: string; open: boolean }> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "read"))) return { matched: false, open: true };
   const [s, { data }] = await Promise.all([getCommsSettings(), getDb().from("wa_auto_rules").select("*").eq("active", true)]);
   const open = isWithinBusinessHours(new Date(), s.business_hours);

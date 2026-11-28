@@ -22,6 +22,7 @@ import { getCurrentUserName } from "@/lib/security/clientSession";
 import { cn, formatCurrency } from "@/lib/utils";
 import { downloadCSV } from "@/lib/export";
 import GenerateLeadsButton from "@/components/crm/GenerateLeadsButton";
+import { SITE_CONTACT } from "@/lib/siteContact";
 
 /* ── Animated Counter ── */
 function AnimatedCounter({ target, prefix = "", suffix = "", decimals = 0 }: { target: number; prefix?: string; suffix?: string; decimals?: number }) {
@@ -121,13 +122,15 @@ const pipelineStageMeta: { label: string; color: string }[] = [
 
 const winColors = ["#10b981", "#3b82f6", "#8b5cf6"];
 
+// Every value is computed from real deals at render time (see liveBusinessValues below);
+// no hardcoded figures or trend claims.
 const businessMetrics = [
-  { label: "MRR",        value: "$94.2K",  trend: "+12.4%", icon: TrendingUp,  color: "text-blue-400",    bg: "bg-blue-500/10",    border: "border-blue-500/20" },
-  { label: "ARR",        value: "$1.13M",  trend: "+28.5%", icon: Rocket,      color: "text-violet-400",  bg: "bg-violet-500/10",  border: "border-violet-500/20" },
-  { label: "NPS Score",  value: "72",      trend: "+8pts",  icon: Heart,       color: "text-rose-400",    bg: "bg-rose-500/10",    border: "border-rose-500/20" },
-  { label: "Churn Rate", value: "2.1%",    trend: "-0.4%",  icon: Shield,      color: "text-emerald-400", bg: "bg-emerald-500/10", border: "border-emerald-500/20" },
-  { label: "Avg Deal",   value: "$38.4K",  trend: "+15.2%", icon: Trophy,      color: "text-amber-400",   bg: "bg-amber-500/10",   border: "border-amber-500/20" },
-  { label: "CAC",        value: "$1,240",  trend: "-8.3%",  icon: Target,      color: "text-cyan-400",    bg: "bg-cyan-500/10",    border: "border-cyan-500/20" },
+  { label: "MRR",           hint: "won revenue ÷ 12", icon: TrendingUp,  color: "text-blue-400",    bg: "bg-blue-500/10",    border: "border-blue-500/20" },
+  { label: "ARR",           hint: "won revenue",      icon: Rocket,      color: "text-violet-400",  bg: "bg-violet-500/10",  border: "border-violet-500/20" },
+  { label: "Avg Deal",      hint: "per deal",         icon: Trophy,      color: "text-amber-400",   bg: "bg-amber-500/10",   border: "border-amber-500/20" },
+  { label: "Open Pipeline", hint: "open deal value",  icon: Heart,       color: "text-rose-400",    bg: "bg-rose-500/10",    border: "border-rose-500/20" },
+  { label: "Win Rate",      hint: "won ÷ closed",     icon: Shield,      color: "text-emerald-400", bg: "bg-emerald-500/10", border: "border-emerald-500/20" },
+  { label: "Open Deals",    hint: "in progress",      icon: Target,      color: "text-cyan-400",    bg: "bg-cyan-500/10",    border: "border-cyan-500/20" },
 ];
 
 const activityIcons: Record<string, { icon: typeof Trophy; color: string; bg: string }> = {
@@ -196,7 +199,7 @@ function computeRevenueInsights(deals: DealForInsights[]): {
 
 export default function Dashboard() {
   const [period, setPeriod] = useState("1Y");
-  const [userName, setUserName] = useState<string | null>(null);
+  const [userName] = useState<string | null>(() => getCurrentUserName() ?? null);
   // Load real data from the database on mount — never falls back to seed/demo
   // data once loaded; an empty account renders honest empty states.
   const [activity, setActivity] = useState<typeof activityFeed>([]);
@@ -205,7 +208,6 @@ export default function Dashboard() {
   const [tasks, setTasks] = useState<typeof seedTasks>([]);
   const [members, setMembers] = useState<typeof teamMembers>([]);
   useEffect(() => {
-    setUserName(getCurrentUserName() ?? null);
     getActivityFeed().then((rows) => setActivity(rows ?? [])).catch(() => {});
     getLeads().then((rows) => setLeads(rows ?? [])).catch(() => {});
     getDeals().then((rows) => setDeals(rows ?? [])).catch(() => {});
@@ -306,14 +308,20 @@ export default function Dashboard() {
       color: winColors[i % winColors.length],
     }));
 
+  const wonDealsList = deals.filter((d) => /closed\s*won/i.test(String(d.stage)));
+  const wonCount = wonDealsList.length;
+  const wonRevenue = wonDealsList.reduce((sum, d) => sum + dealValue(d), 0);
+  const closedCount = deals.filter((d) => /closed/i.test(String(d.stage))).length;
+  const openDeals = deals.filter((d) => !/closed/i.test(String(d.stage)));
   const liveBusinessValues: Record<string, string> = {
-    MRR: formatCurrency(totalRevenue / 12),
-    ARR: formatCurrency(totalRevenue),
+    MRR: formatCurrency(wonRevenue / 12),
+    ARR: formatCurrency(wonRevenue),
     "Avg Deal": formatCurrency(deals.length ? totalRevenue / deals.length : 0),
+    "Open Pipeline": formatCurrency(openDeals.reduce((sum, d) => sum + dealValue(d), 0)),
+    "Win Rate": closedCount ? `${Math.round((wonCount / closedCount) * 100)}%` : "—",
+    "Open Deals": String(openDeals.length),
   };
-  const liveBusinessMetrics = businessMetrics.map((m) =>
-    liveBusinessValues[m.label] ? { ...m, value: liveBusinessValues[m.label] } : m
-  );
+  const liveBusinessMetrics = businessMetrics.map((m) => ({ ...m, value: liveBusinessValues[m.label] ?? "—" }));
 
   // Real, computed revenue/lead figures — no fabricated numbers or invented
   // YoY claims. weightedForecast is a probability-weighted (value × win%) sum
@@ -500,7 +508,7 @@ export default function Dashboard() {
                   className={cn("rounded-xl border p-3 group hover:scale-[1.02] transition-all cursor-default", m.bg, m.border)}>
                   <div className="flex items-center justify-between mb-2">
                     <Icon size={13} className={m.color} />
-                    <span className="text-[10px] font-semibold text-emerald-400">{m.trend}</span>
+                    <span className="text-[10px] text-slate-500">{m.hint}</span>
                   </div>
                   <p className={cn("text-lg font-extrabold tracking-tight", m.color)}>{m.value}</p>
                   <p className="text-[10px] text-slate-500 mt-0.5">{m.label}</p>
@@ -688,7 +696,7 @@ export default function Dashboard() {
             </div>
             <div>
               <p className="text-sm font-bold text-slate-100">AI Revenue Intelligence</p>
-              <p className="text-[10px] text-violet-400">Powered by FreedomWithAI</p>
+              <p className="text-[10px] text-violet-400">Powered by {SITE_CONTACT.company}</p>
             </div>
             <span className="ml-auto text-[10px] bg-violet-500/10 text-violet-300 px-2 py-0.5 rounded-full border border-violet-500/20 font-semibold">{avgOpenProbability}% avg win probability</span>
           </div>

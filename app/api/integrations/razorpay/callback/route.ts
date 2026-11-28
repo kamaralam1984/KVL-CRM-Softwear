@@ -16,6 +16,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(`${origin}/?razorpay=missing_code`);
   }
 
-  const result = await exchangeRazorpayCode(code, origin);
+  const result = await exchangeRazorpayCode(code, origin, searchParams.get("state"));
   return NextResponse.redirect(`${origin}/?razorpay=${result.ok ? "connected" : encodeURIComponent(result.error ?? "error")}`);
 }

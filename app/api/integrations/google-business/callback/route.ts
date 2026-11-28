@@ -17,6 +17,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(`${origin}/?google_business=missing_code`);
   }
 
-  const result = await exchangeGoogleBusinessCode(code, origin);
+  const result = await exchangeGoogleBusinessCode(code, origin, searchParams.get("state"));
   return NextResponse.redirect(`${origin}/?google_business=${result.ok ? "connected" : encodeURIComponent(result.error ?? "error")}`);
 }

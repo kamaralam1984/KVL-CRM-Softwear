@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getLeads, type Lead } from "@/lib/actions/leads";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Mail, MessageCircle, FileText, Phone, FileCheck, TrendingUp,
@@ -31,30 +32,31 @@ const GOLD = "#D4AF37";
 const EMERALD = "#00A86B";
 const BG = "#080c14";
 
-const DEMO_LEADS = [
-  { id: "l1", name: "Lisa Zhang", company: "HealthTech AI", deal: "$128K" },
-  { id: "l2", name: "Alex Morgan", company: "TechNova Inc.", deal: "$45K" },
-  { id: "l3", name: "Ryan O'Brien", company: "RetailPro", deal: "$67K" },
-];
+/** Real CRM leads for the "fill from a lead" pickers (empty without a database). */
+function useCrmLeads(): Lead[] {
+  const [leads, setLeads] = useState<Lead[]>([]);
+  useEffect(() => {
+    getLeads().then((rows) => setLeads(rows ?? [])).catch(() => {});
+  }, []);
+  return leads;
+}
 
-// Turns a display string like "$128K" into a raw number (128000) so it can be
-// passed to the server actions as real numeric context.
-function parseDealString(s: string): number {
-  const m = s.replace(/[$,]/g, "").match(/^([\d.]+)\s*([KMB]?)$/i);
-  if (!m) return 0;
-  const num = parseFloat(m[1]);
-  const suffix = m[2].toUpperCase();
-  const mult = suffix === "K" ? 1_000 : suffix === "M" ? 1_000_000 : suffix === "B" ? 1_000_000_000 : 1;
-  return num * mult;
+/** Optional picker that fills a form from a real CRM lead; hidden when there are none. */
+function LeadPicker({ leads, onPick }: { leads: Lead[]; onPick: (lead: Lead) => void }) {
+  if (leads.length === 0) return null;
+  return (
+    <div>
+      <Label>Fill from a CRM lead (optional)</Label>
+      <Select
+        value=""
+        onChange={(id) => { const l = leads.find((x) => String(x.id) === id); if (l) onPick(l); }}
+        options={[{ value: "", label: "Choose a lead…" }, ...leads.map((l) => ({ value: String(l.id), label: `${l.name}${l.company ? ` — ${l.company}` : ""}` }))]}
+      />
+    </div>
+  );
 }
 
 const EMAIL_TYPES = ["Follow-up", "Cold Outreach", "Proposal", "Reminder"];
-
-const MEETING_ATTENDEES = [
-  "Lisa Zhang + Team (3)",
-  "Alex Morgan (1:1)",
-  "Ryan O'Brien + Ops (2)",
-];
 
 const MEETING_TOPICS = ["Demo", "Pricing", "Objections", "Next Steps", "Technical Review", "Contract"];
 
@@ -201,23 +203,32 @@ function Input({
 
 // ─── 1. Email Writer ──────────────────────────────────────────────────────────
 function EmailWriter() {
-  const [leadId, setLeadId] = useState("l1");
+  const leads = useCrmLeads();
+  const [leadName, setLeadName] = useState("");
+  const [company, setCompany] = useState("");
+  const [toEmail, setToEmail] = useState("");
+  const [dealValue, setDealValue] = useState("");
   const [emailType, setEmailType] = useState("Follow-up");
   const [loading, setLoading] = useState(false);
   const [output, setOutput] = useState<EmailDraft | null>(null);
   const [copied, setCopied] = useState(false);
-  const [sent, setSent] = useState(false);
 
-  const lead = DEMO_LEADS.find((l) => l.id === leadId)!;
+  function pickLead(l: Lead) {
+    setLeadName(l.name ?? "");
+    setCompany(l.company ?? "");
+    setToEmail(l.email ?? "");
+    setDealValue(l.value ? String(l.value) : "");
+  }
 
   async function generate() {
+    if (!leadName.trim()) return;
     setLoading(true);
     setOutput(null);
     try {
       const result = await generateEmailDraft({
-        leadName: lead.name,
-        company: lead.company,
-        dealValue: String(parseDealString(lead.deal)),
+        leadName: leadName.trim(),
+        company: company.trim(),
+        dealValue: String(Number(dealValue) || 0),
         emailType,
       });
       setOutput(result);
@@ -233,25 +244,30 @@ function EmailWriter() {
     setTimeout(() => setCopied(false), 2000);
   }
 
-  function sendEmail() {
-    if (!output) return;
-    setSent(true);
-    setTimeout(() => setSent(false), 2000);
-  }
+  // Opens the draft in the user's own mail app — nothing is sent from here.
+  const mailtoHref = output
+    ? `mailto:${encodeURIComponent(toEmail.trim())}?subject=${encodeURIComponent(output.subject)}&body=${encodeURIComponent(output.body)}`
+    : "#";
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <LeadPicker leads={leads} onPick={pickLead} />
         <div>
-          <Label>Select Lead</Label>
-          <Select
-            value={leadId}
-            onChange={setLeadId}
-            options={DEMO_LEADS.map((l) => ({
-              value: l.id,
-              label: `${l.name} — ${l.company} (${l.deal})`,
-            }))}
-          />
+          <Label>Contact name *</Label>
+          <Input value={leadName} onChange={setLeadName} placeholder="e.g. Dr. Sharma" />
+        </div>
+        <div>
+          <Label>Company</Label>
+          <Input value={company} onChange={setCompany} placeholder="e.g. City Care Hospital" />
+        </div>
+        <div>
+          <Label>Their email (to open the draft in your mail app)</Label>
+          <Input value={toEmail} onChange={setToEmail} type="email" placeholder="name@company.com" />
+        </div>
+        <div>
+          <Label>Deal value (₹, optional)</Label>
+          <Input value={dealValue} onChange={setDealValue} type="number" placeholder="50000" />
         </div>
         <div>
           <Label>Email Type</Label>
@@ -265,6 +281,7 @@ function EmailWriter() {
       <GoldButton onClick={generate} loading={loading}>
         Generate Email
       </GoldButton>
+      {!leadName.trim() && <p className="text-[11px] text-slate-500">Enter the contact&apos;s name to generate a draft.</p>}
       <OutputBox visible={!!output && !loading}>
         {output && (
           <div className="space-y-3">
@@ -284,13 +301,12 @@ function EmailWriter() {
                 {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
                 {copied ? "Copied!" : "Copy Email"}
               </button>
-              <button
-                onClick={sendEmail}
+              <a
+                href={mailtoHref}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 transition-colors"
               >
-                {sent ? <Check size={12} /> : <Send size={12} />}
-                {sent ? "Sent!" : "Send Now"}
-              </button>
+                <Send size={12} /> Open in Mail App
+              </a>
             </div>
           </div>
         )}
@@ -304,29 +320,30 @@ const WHATSAPP_TONE_COLORS: Record<string, string> = {
   Friendly: "text-emerald-400 border-emerald-500/30 bg-emerald-500/5",
   "Follow-up": "text-yellow-400 border-yellow-500/30 bg-yellow-500/5",
 };
-const WHATSAPP_CONTACT = DEMO_LEADS[0]; // Lisa Zhang — HealthTech AI, matches the sample inbound message below
-const WHATSAPP_INCOMING_MESSAGE =
-  "Hi, I saw your message about the CRM demo. Sounds interesting! Can we schedule something for this week? Also, do you have pricing info you can share beforehand?";
-
 // ─── 2. WhatsApp Reply ────────────────────────────────────────────────────────
 function WhatsAppReply() {
+  const leads = useCrmLeads();
+  const [contactName, setContactName] = useState("");
+  const [company, setCompany] = useState("");
+  const [phone, setPhone] = useState("");
+  const [incoming, setIncoming] = useState("");
   const [context, setContext] = useState("");
   const [loading, setLoading] = useState(false);
   const [output, setOutput] = useState(false);
   const [replies, setReplies] = useState<WhatsAppReplyOption[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
-  const [sent, setSent] = useState(false);
 
   async function generate() {
+    if (!incoming.trim()) return;
     setLoading(true);
     setOutput(false);
     setSelected(null);
     try {
       const result = await generateWhatsAppReplies({
-        contactName: WHATSAPP_CONTACT.name,
-        company: WHATSAPP_CONTACT.company,
-        incomingMessage: WHATSAPP_INCOMING_MESSAGE,
+        contactName: contactName.trim() || "there",
+        company: company.trim(),
+        incomingMessage: incoming.trim(),
         context: context || undefined,
       });
       setReplies(result);
@@ -343,34 +360,37 @@ function WhatsAppReply() {
     setTimeout(() => setCopied(false), 2000);
   }
 
-  function sendReply() {
-    if (selected === null) return;
-    setSent(true);
-    setTimeout(() => setSent(false), 2000);
-  }
+  // Opens WhatsApp with the chosen reply pre-filled; the user presses send there.
+  const waDigits = phone.replace(/\D/g, "");
+  const waHref = selected === null
+    ? "#"
+    : `https://wa.me/${waDigits}?text=${encodeURIComponent(replies[selected].text)}`;
 
   return (
     <div className="space-y-4">
-      {/* Sample incoming message — fixed demo scenario, passed as real input to the reply generator below */}
-      <div className="rounded-xl border border-white/10 p-4 bg-white/[0.03]">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white"
-            style={{ background: "linear-gradient(135deg,#25D366,#128C7E)" }}>
-            {WHATSAPP_CONTACT.name.split(" ").map((n) => n[0]).join("")}
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-200">{WHATSAPP_CONTACT.name}</p>
-            <p className="text-[10px] text-slate-500">{WHATSAPP_CONTACT.company} · 2m ago</p>
-          </div>
-          <div className="ml-auto flex items-center gap-1 text-[10px] text-emerald-400">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            WhatsApp
-          </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <LeadPicker leads={leads} onPick={(l) => { setContactName(l.name ?? ""); setCompany(l.company ?? ""); setPhone(l.phone ?? ""); }} />
+        <div>
+          <Label>Contact name</Label>
+          <Input value={contactName} onChange={setContactName} placeholder="e.g. Rahul" />
         </div>
-        <div className="rounded-lg px-3 py-2 text-sm text-slate-300 inline-block"
-          style={{ background: "rgba(37,211,102,0.08)", borderLeft: "3px solid #25D366" }}>
-          {WHATSAPP_INCOMING_MESSAGE}
+        <div>
+          <Label>Company</Label>
+          <Input value={company} onChange={setCompany} placeholder="e.g. Rahul Motors" />
         </div>
+        <div>
+          <Label>WhatsApp number (with country code)</Label>
+          <Input value={phone} onChange={setPhone} type="tel" placeholder="+91 98xxxxxxxx" />
+        </div>
+      </div>
+      <div>
+        <Label>Their message *</Label>
+        <Textarea
+          value={incoming}
+          onChange={setIncoming}
+          placeholder="Paste the message you received on WhatsApp…"
+          rows={3}
+        />
       </div>
 
       <div>
@@ -386,6 +406,7 @@ function WhatsAppReply() {
       <GoldButton onClick={generate} loading={loading}>
         Generate 3 Reply Options
       </GoldButton>
+      {!incoming.trim() && <p className="text-[11px] text-slate-500">Paste the customer&apos;s message to get reply options.</p>}
 
       <OutputBox visible={output && !loading}>
         <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-3">Choose a reply tone</p>
@@ -420,13 +441,15 @@ function WhatsAppReply() {
               {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
               {copied ? "Copied!" : "Copy"}
             </button>
-            <button
-              onClick={sendReply}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 transition-colors"
+            <a
+              href={waHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors"
               style={{ borderColor: "#25D366", color: "#25D366" }}
             >
-              <Send size={12} /> {sent ? "Sent!" : "Send via WhatsApp"}
-            </button>
+              <Send size={12} /> Open in WhatsApp
+            </a>
           </div>
         )}
       </OutputBox>
@@ -436,7 +459,7 @@ function WhatsAppReply() {
 
 // ─── 3. Meeting Notes ─────────────────────────────────────────────────────────
 function MeetingNotes() {
-  const [attendees, setAttendees] = useState(MEETING_ATTENDEES[0]);
+  const [attendees, setAttendees] = useState("");
   const [duration, setDuration] = useState("45");
   const [topics, setTopics] = useState<string[]>(["Demo", "Pricing"]);
   const [loading, setLoading] = useState(false);
@@ -472,11 +495,7 @@ function MeetingNotes() {
         </div>
         <div className="md:col-span-2">
           <Label>Attendees</Label>
-          <Select
-            value={attendees}
-            onChange={setAttendees}
-            options={MEETING_ATTENDEES.map((a) => ({ value: a, label: a }))}
-          />
+          <Input value={attendees} onChange={setAttendees} placeholder="e.g. Dr. Sharma + admin team (3)" />
         </div>
       </div>
       <div>
@@ -663,14 +682,12 @@ function CallSummary() {
 
 // ─── 5. Proposal Generator ───────────────────────────────────────────────────
 function ProposalGenerator() {
-  const [company, setCompany] = useState("HealthTech AI");
+  const [company, setCompany] = useState("");
   const [dealValue, setDealValue] = useState("128000");
   const [modules, setModules] = useState<string[]>(["CRM Core", "AI Insights", "Email Automation"]);
   const [loading, setLoading] = useState(false);
   const [output, setOutput] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [sent, setSent] = useState(false);
-
   const [sections, setSections] = useState<ProposalSection[]>([]);
 
   function toggleModule(m: string) {
@@ -696,17 +713,15 @@ function ProposalGenerator() {
     setTimeout(() => setCopied(false), 2000);
   }
 
-  function sendProposal() {
-    setSent(true);
-    setTimeout(() => setSent(false), 2000);
-  }
+  // Opens the proposal in the user's own mail app — nothing is sent from here.
+  const proposalMailto = `mailto:?subject=${encodeURIComponent(`${company || "Your"} — Commercial Proposal`)}&body=${encodeURIComponent(sections.map((s) => `${s.title}\n${s.content}`).join("\n\n"))}`;
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <Label>Company Name</Label>
-          <Input value={company} onChange={setCompany} placeholder="HealthTech AI" />
+          <Input value={company} onChange={setCompany} placeholder="e.g. City Care Hospital" />
         </div>
         <div>
           <Label>Deal Value (USD)</Label>
@@ -760,13 +775,13 @@ function ProposalGenerator() {
               {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
               {copied ? "Copied!" : "Copy"}
             </button>
-            <button
-              onClick={sendProposal}
+            <a
+              href={proposalMailto}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors"
               style={{ borderColor: `${GOLD}50`, color: GOLD }}
             >
-              <Send size={12} /> {sent ? "Sent!" : "Send Proposal"}
-            </button>
+              <Send size={12} /> Open in Mail App
+            </a>
           </div>
         </div>
       </OutputBox>

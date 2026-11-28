@@ -17,7 +17,7 @@ type AiVerdict = {
 const initials = (name: string) =>
   name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
-const statusFromScore = (s: number): ScoredLead["status"] =>
+export const statusFromScore = (s: number): ScoredLead["status"] =>
   s >= 80 ? "hot" : s >= 60 ? "warm" : "cold";
 
 export async function scoreLeads(

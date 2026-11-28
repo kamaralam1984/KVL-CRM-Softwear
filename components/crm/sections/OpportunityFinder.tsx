@@ -30,6 +30,7 @@ import type {
   OpportunityGap,
   ServiceRecommendation,
 } from "@/lib/opportunity/types";
+import { authHeaders } from "@/lib/security/clientSession";
 
 type Priority = ServiceRecommendation["priority"];
 type Severity = OpportunityGap["severity"];
@@ -84,7 +85,7 @@ export default function OpportunityFinder() {
     try {
       const res = await fetch("/api/opportunity/analyze", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ url: trimmed, company: company.trim() || undefined }),
       });
 

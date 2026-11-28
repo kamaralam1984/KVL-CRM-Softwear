@@ -40,3 +40,15 @@ describe("rbac — Phase 18 resources", () => {
     expect(can("Sales Rep", "commerce", "read")).toBe(false);
   });
 });
+
+describe("lead deletion is Admin-only", () => {
+  it.each(["Super Admin", "Admin"])("%s can delete leads", (role) => {
+    expect(can(role, "leads", "delete")).toBe(true);
+  });
+  it.each(["Manager", "Senior AE", "Sales Rep", "Marketing", "Finance", "Support", "Viewer", "Member"])("%s cannot delete leads", (role) => {
+    expect(can(role, "leads", "delete")).toBe(false);
+  });
+  it("Manager can still read, create and update leads", () => {
+    for (const a of ["read", "create", "update"] as const) expect(can("Manager", "leads", a)).toBe(true);
+  });
+});

@@ -53,9 +53,9 @@ export const WORKFLOWS: WorkflowDef[] = [
   },
 ];
 
-const OWNERS = ["Sarah Chen", "Mike Ross", "Priya Nair", "James Wu", "Aisha Patel"];
-let rr = 0;
-const nextOwner = () => OWNERS[rr++ % OWNERS.length];
+// There is no team roster to round-robin over, so automation-created work is left
+// "Unassigned" for a human to pick up instead of being given to an invented name.
+const nextOwner = () => "Unassigned";
 
 function newId() {
   return `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;

@@ -23,6 +23,7 @@ import { Card, StatTile, Badge, SectionHeader, EmptyState } from "@/components/u
 import type { StatTone } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import type { WebsiteAnalysis } from "@/lib/analyzer/types";
+import { authHeaders } from "@/lib/security/clientSession";
 
 /** Map a 0-100 score to the CRM semantic tone. */
 function scoreTone(score: number): StatTone {
@@ -58,7 +59,7 @@ export default function WebsiteAnalyzer() {
     try {
       const res = await fetch("/api/analyzer/scan", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ url: trimmed }),
       });
 

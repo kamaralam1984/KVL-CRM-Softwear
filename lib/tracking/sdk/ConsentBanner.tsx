@@ -8,25 +8,28 @@
 // tracking; it does not retroactively purge anything already sent, since
 // nothing personally identifying was ever in it.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useHydrated } from "@/lib/hooks/useHydrated";
 import { kvlAnalytics } from "./client";
 
 const CONSENT_KEY = "kvl_consent";
 
-export default function ConsentBanner() {
-  const [visible, setVisible] = useState(false);
+function hasConsentDecision(): boolean {
+  try {
+    return Boolean(localStorage.getItem(CONSENT_KEY));
+  } catch {
+    return true; // localStorage unavailable — skip the banner rather than crash
+  }
+}
 
-  useEffect(() => {
-    try {
-      if (!localStorage.getItem(CONSENT_KEY)) setVisible(true);
-    } catch {
-      /* localStorage unavailable — skip the banner rather than crash */
-    }
-  }, []);
+export default function ConsentBanner() {
+  const hydrated = useHydrated();
+  const [chosen, setChosen] = useState(false);
+  const visible = hydrated && !chosen && !hasConsentDecision();
 
   function choose(status: "granted" | "denied") {
     kvlAnalytics.setConsent(status);
-    setVisible(false);
+    setChosen(true);
   }
 
   if (!visible) return null;

@@ -3,26 +3,22 @@
 // Body: { "image": "<base64>", "mediaType"?: "image/jpeg"|"image/png"|"image/webp" }
 // Returns: { "ok": boolean, "card"?: ScannedCard }
 //
-// Optional shared-secret guard, same convention as /api/assistant/ask.
+// Auth (lib/security/apiGuard.ts): shared secret, or a signed-in user allowed to create leads.
 
 import { NextRequest, NextResponse } from "next/server";
 import { scanBusinessCard } from "@/lib/ai/businessCardScan";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 
-function checkAuth(req: NextRequest): NextResponse | null {
-  const secret = process.env.ASSISTANT_API_SECRET ?? process.env.CRON_SECRET;
-  if (!secret) return null;
-  const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  return null;
+async function checkAuth(req: NextRequest): Promise<NextResponse | null> {
+  const g = await guardApiRequest(req, { secrets: ["ASSISTANT_API_SECRET", "CRON_SECRET"], resource: "leads", action: "create" });
+  return g.ok ? null : g.response;
 }
 
 export async function POST(req: NextRequest) {
-  const unauthorized = checkAuth(req);
+  const unauthorized = await checkAuth(req);
   if (unauthorized) return unauthorized;
 
   let body: unknown;

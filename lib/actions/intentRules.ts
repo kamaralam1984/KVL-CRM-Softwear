@@ -9,6 +9,7 @@
 // new site works correctly with sensible defaults from day one).
 import { getDb } from "@/lib/db";
 import { DEFAULT_SITE_ID } from "@/lib/sites/store";
+import { requirePermission } from "@/lib/security/requireAction";
 
 export interface IntentRuleRow {
   id: number;
@@ -19,6 +20,7 @@ export interface IntentRuleRow {
 }
 
 export async function getIntentRules(): Promise<IntentRuleRow[]> {
+  await requirePermission("settings", "read");
   const db = getDb();
   const { data, error } = await db
     .from("intent_scoring_rules")
@@ -30,6 +32,7 @@ export async function getIntentRules(): Promise<IntentRuleRow[]> {
 }
 
 export async function updateIntentRule(ruleKey: string, points: number): Promise<void> {
+  await requirePermission("settings", "update");
   const db = getDb();
   const { error } = await db
     .from("intent_scoring_rules")

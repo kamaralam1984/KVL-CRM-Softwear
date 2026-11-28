@@ -3,7 +3,7 @@
 // Schedule Post tab's buttons call: schedule for later, or publish now.
 
 import { getDb } from "@/lib/db";
-import { assertCan, assertCanStrict } from "@/lib/security/requireAction";
+import { assertCan, assertCanStrict, requirePermission } from "@/lib/security/requireAction";
 import { DEFAULT_SITE_ID } from "@/lib/sites/store";
 import { publishSocialPost } from "@/lib/social/publish";
 import { platformConnection, type PlatformConnection } from "@/lib/social/connections";
@@ -166,6 +166,7 @@ export async function cancelSocialPost(id: string, accessToken?: string): Promis
 // Called by the cron route — publishes every due scheduled post. A post whose platform has no
 // credentials is marked failed (never "published").
 export async function publishDueSocialPosts(): Promise<{ processed: number; published: number }> {
+  await requirePermission("social", "create");
   try {
     const db = getDb();
     const { data, error } = await db

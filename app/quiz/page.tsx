@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Quiz from "@/components/marketing/Quiz";
+import { COPYRIGHT } from "@/lib/siteContact";
 
 export default function QuizPage() {
   return (
@@ -33,7 +34,7 @@ export default function QuizPage() {
             <Link key={l} href={h} className="hover:text-white transition-colors">{l}</Link>
           ))}
         </div>
-        © 2025 Maxness · FreedomWithAI. All rights reserved.
+        {COPYRIGHT}
       </footer>
     </div>
   );

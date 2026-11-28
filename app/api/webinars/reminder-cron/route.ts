@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { sendWhatsApp, sendSms, sendEmail, isWhatsAppReady, isSmsConfigured } from "@/lib/messaging/send";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -33,13 +34,8 @@ async function sendReminder(name: string, phone: string, email: string, title: s
 }
 
 export async function POST(req: NextRequest) {
-  const secret = process.env.WEBINAR_REMINDER_CRON_SECRET ?? process.env.CRON_SECRET;
-  if (secret) {
-    const auth = req.headers.get("authorization");
-    if (auth !== `Bearer ${secret}`) {
-      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-    }
-  }
+  const guard = await guardApiRequest(req, { secrets: ["WEBINAR_REMINDER_CRON_SECRET", "CRON_SECRET"] });
+  if (!guard.ok) return guard.response;
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
   if (!baseUrl) {

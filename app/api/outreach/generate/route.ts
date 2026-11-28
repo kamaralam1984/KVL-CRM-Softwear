@@ -8,7 +8,7 @@
 //   { "context": OutreachContext }
 //       → OutreachContent[] for all six channels
 //
-// Optional shared-secret guard (only enforced if the env var is set):
+// Auth (lib/security/apiGuard.ts): a matching shared secret, or a signed-in user with permission:
 //   header:  Authorization: Bearer <LEADGEN_CRON_SECRET | CRON_SECRET>
 
 import { NextRequest, NextResponse } from "next/server";
@@ -17,6 +17,7 @@ import type {
   OutreachChannel,
   OutreachContext,
 } from "@/lib/outreach/types";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 // AI calls can take a moment — give the route room.
 export const maxDuration = 60;
@@ -31,14 +32,9 @@ const VALID_CHANNELS: OutreachChannel[] = [
   "proposal_intro",
 ];
 
-function checkAuth(req: NextRequest): NextResponse | null {
-  const secret = process.env.LEADGEN_CRON_SECRET ?? process.env.CRON_SECRET;
-  if (!secret) return null; // open in dev when unset
-  const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  return null;
+async function checkAuth(req: NextRequest): Promise<NextResponse | null> {
+  const g = await guardApiRequest(req, { secrets: ["LEADGEN_CRON_SECRET", "CRON_SECRET"], resource: "leads", action: "read" });
+  return g.ok ? null : g.response;
 }
 
 function isChannel(v: unknown): v is OutreachChannel {
@@ -46,7 +42,7 @@ function isChannel(v: unknown): v is OutreachChannel {
 }
 
 export async function POST(req: NextRequest) {
-  const authErr = checkAuth(req);
+  const authErr = await checkAuth(req);
   if (authErr) return authErr;
 
   let payload: {

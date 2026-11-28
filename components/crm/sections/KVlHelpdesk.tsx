@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Modal from "@/components/ui/modal";
 import { getConversations, getMessages, sendWebchatAgentReply, sendMessage, type Channel } from "@/lib/actions/conversations";
-import { getAccessToken } from "@/lib/security/clientSession";
+import { getAccessToken, getCurrentUserName } from "@/lib/security/clientSession";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, Ticket, MessageCircle, BookOpen, BarChart3,
@@ -57,196 +57,9 @@ interface ChatSession {
 }
 
 // ── Demo Data ──────────────────────────────────────────────────────────────
-const TICKETS: Ticket[] = [
-  {
-    id: "TKT-1001",
-    subject: "Cannot access WhatsApp integration",
-    customer: "Riya Sharma",
-    email: "riya@acme.io",
-    priority: "Critical",
-    status: "Open",
-    assignee: "Ananya K.",
-    created: "2h ago",
-    lastUpdate: "45m ago",
-    category: "Integrations",
-    previousTickets: 3,
-    plan: "Pro",
-    messages: [
-      { id: "m1", sender: "customer", name: "Riya Sharma", text: "Hi, I'm unable to access the WhatsApp integration. The page just shows a spinner and never loads. This is urgent as we use it daily.", time: "2h ago" },
-      { id: "m2", sender: "agent", name: "Ananya K.", text: "Hi Riya, sorry to hear that! I'm looking into this right now. Can you share your browser console errors if any?", time: "1h 50m ago" },
-      { id: "m3", sender: "customer", name: "Riya Sharma", text: "Sure, I see: 'Failed to fetch: 403 Forbidden' in the console.", time: "1h 30m ago" },
-      { id: "m4", sender: "agent", name: "Ananya K.", text: "Got it — this looks like an API key rotation issue on our end. Escalating to the backend team now. ETA 30 minutes.", time: "1h ago" },
-    ],
-  },
-  {
-    id: "TKT-1002",
-    subject: "Invoice not generating automatically",
-    customer: "Karan Mehta",
-    email: "karan@techventures.co",
-    priority: "High",
-    status: "In Progress",
-    assignee: "Dev P.",
-    created: "5h ago",
-    lastUpdate: "2h ago",
-    category: "Finance",
-    previousTickets: 1,
-    plan: "Starter",
-    messages: [
-      { id: "m1", sender: "customer", name: "Karan Mehta", text: "Our invoices stopped auto-generating after the last update. We need this fixed ASAP.", time: "5h ago" },
-      { id: "m2", sender: "agent", name: "Dev P.", text: "Hi Karan, I've reproduced the issue. It's related to the automation trigger. Working on a hotfix.", time: "3h ago" },
-    ],
-  },
-  {
-    id: "TKT-1003",
-    subject: "How to set up automation workflow?",
-    customer: "Priya Nair",
-    email: "priya@bloom.in",
-    priority: "Medium",
-    status: "Open",
-    assignee: "Sonal T.",
-    created: "1d ago",
-    lastUpdate: "8h ago",
-    category: "Automation",
-    previousTickets: 0,
-    plan: "Pro",
-    messages: [
-      { id: "m1", sender: "customer", name: "Priya Nair", text: "I'm new to Maxness. How do I set up an automation workflow to send follow-up emails?", time: "1d ago" },
-      { id: "m2", sender: "agent", name: "Sonal T.", text: "Hi Priya! Great question. Head to Automation > New Workflow. I'll share a video guide shortly.", time: "20h ago" },
-    ],
-  },
-  {
-    id: "TKT-1004",
-    subject: "Team member cannot login",
-    customer: "Arjun Bose",
-    email: "arjun@nexaworks.com",
-    priority: "High",
-    status: "Resolved",
-    assignee: "Ananya K.",
-    created: "2d ago",
-    lastUpdate: "1d ago",
-    category: "Access",
-    previousTickets: 2,
-    plan: "Pro",
-    messages: [
-      { id: "m1", sender: "customer", name: "Arjun Bose", text: "One of our team members is locked out. Can you reset their access?", time: "2d ago" },
-      { id: "m2", sender: "agent", name: "Ananya K.", text: "Done! I've reset their credentials and sent a password reset email.", time: "1d 22h ago" },
-      { id: "m3", sender: "customer", name: "Arjun Bose", text: "Works perfectly now. Thanks!", time: "1d ago" },
-    ],
-  },
-  {
-    id: "TKT-1005",
-    subject: "Export to CSV not working",
-    customer: "Meera Joshi",
-    email: "meera@clover.in",
-    priority: "Low",
-    status: "Open",
-    assignee: "Raj M.",
-    created: "3d ago",
-    lastUpdate: "2d ago",
-    category: "Export",
-    previousTickets: 0,
-    plan: "Starter",
-    messages: [
-      { id: "m1", sender: "customer", name: "Meera Joshi", text: "The CSV export button does nothing when I click it. No download starts.", time: "3d ago" },
-      { id: "m2", sender: "agent", name: "Raj M.", text: "Hi Meera, we're aware of this issue with large datasets. A fix is scheduled for the next release.", time: "2d ago" },
-    ],
-  },
-  {
-    id: "TKT-1006",
-    subject: "Dashboard loading slowly after update",
-    customer: "Vikram Singh",
-    email: "vikram@globaledge.io",
-    priority: "Medium",
-    status: "In Progress",
-    assignee: "Dev P.",
-    created: "4d ago",
-    lastUpdate: "3d ago",
-    category: "Performance",
-    previousTickets: 1,
-    plan: "Enterprise",
-    messages: [
-      { id: "m1", sender: "customer", name: "Vikram Singh", text: "Dashboard takes 8-10 seconds to load since the last update.", time: "4d ago" },
-    ],
-  },
-  {
-    id: "TKT-1007",
-    subject: "API rate limit exceeded unexpectedly",
-    customer: "Neha Kapoor",
-    email: "neha@startupx.co",
-    priority: "High",
-    status: "Open",
-    assignee: "Sonal T.",
-    created: "1d ago",
-    lastUpdate: "6h ago",
-    category: "API",
-    previousTickets: 4,
-    plan: "Pro",
-    messages: [
-      { id: "m1", sender: "customer", name: "Neha Kapoor", text: "We're hitting rate limits even though we're well below our plan's quota.", time: "1d ago" },
-    ],
-  },
-  {
-    id: "TKT-1008",
-    subject: "Bulk import contacts failing",
-    customer: "Suresh Rao",
-    email: "suresh@vendorpro.in",
-    priority: "Medium",
-    status: "Resolved",
-    assignee: "Raj M.",
-    created: "5d ago",
-    lastUpdate: "4d ago",
-    category: "Import",
-    previousTickets: 0,
-    plan: "Starter",
-    messages: [
-      { id: "m1", sender: "customer", name: "Suresh Rao", text: "Bulk import errors out at row 500.", time: "5d ago" },
-      { id: "m2", sender: "agent", name: "Raj M.", text: "Fixed! There was a 500-row limit bug. Now supports up to 10,000 rows.", time: "4d ago" },
-    ],
-  },
-  {
-    id: "TKT-1009",
-    subject: "Custom fields not saving",
-    customer: "Divya Patel",
-    email: "divya@crafthouse.com",
-    priority: "Medium",
-    status: "Closed",
-    assignee: "Ananya K.",
-    created: "7d ago",
-    lastUpdate: "5d ago",
-    category: "Settings",
-    previousTickets: 2,
-    plan: "Pro",
-    messages: [
-      { id: "m1", sender: "customer", name: "Divya Patel", text: "Custom fields in the contact form don't persist after saving.", time: "7d ago" },
-    ],
-  },
-  {
-    id: "TKT-1010",
-    subject: "Email template images broken",
-    customer: "Rohit Verma",
-    email: "rohit@brandcraft.io",
-    priority: "Low",
-    status: "Closed",
-    assignee: "Sonal T.",
-    created: "8d ago",
-    lastUpdate: "7d ago",
-    category: "Email",
-    previousTickets: 1,
-    plan: "Pro",
-    messages: [
-      { id: "m1", sender: "customer", name: "Rohit Verma", text: "Images in email templates show broken links.", time: "8d ago" },
-    ],
-  },
-];
+const TICKETS : Ticket[] = [];
 
-const CHAT_SESSIONS: ChatSession[] = [
-  { id: "c1", customer: "Anjali R.", status: "active", lastMsg: "Can you help me set up pipelines?", time: "now" },
-  { id: "c2", customer: "Mohan D.", status: "active", lastMsg: "Invoice amount seems wrong...", time: "3m" },
-  { id: "c3", customer: "Sunita V.", status: "active", lastMsg: "How do I add team members?", time: "7m" },
-  { id: "c4", customer: "Farhan K.", status: "waiting", waitTime: "2m", lastMsg: "Waiting for agent...", time: "2m" },
-  { id: "c5", customer: "Deepa N.", status: "waiting", waitTime: "5m", lastMsg: "Waiting for agent...", time: "5m" },
-  { id: "c6", customer: "Anil P.", status: "waiting", waitTime: "8m", lastMsg: "Waiting for agent...", time: "8m" },
-];
+const CHAT_SESSIONS : ChatSession[] = [];
 
 const CANNED_RESPONSES = [
   "Thank you for reaching out! I'll look into this right away.",
@@ -271,30 +84,13 @@ const FEATURED_ARTICLES = [
   "Setting up team roles and permissions",
 ];
 
-const AGENTS = [
-  { name: "Ananya K.", resolved: 34, avgTime: "1.8h", csat: 4.9, avatar: "AK" },
-  { name: "Dev P.",    resolved: 28, avgTime: "2.1h", csat: 4.7, avatar: "DP" },
-  { name: "Sonal T.", resolved: 22, avgTime: "2.6h", csat: 4.6, avatar: "ST" },
-  { name: "Raj M.",   resolved: 19, avgTime: "3.2h", csat: 4.4, avatar: "RM" },
-];
+const AGENTS: Array<{ name: string; resolved: number; avgTime: string; csat: number; avatar: string }> = [];
 
-const ACTIVITY = [
-  { icon: <AlertCircle size={13} />, color: "#ef4444", text: "TKT-1001 escalated — WhatsApp integration down", time: "45m ago" },
-  { icon: <CheckCircle2 size={13} />, color: "#00A86B", text: "TKT-1004 resolved by Ananya K.", time: "1h ago" },
-  { icon: <Plus size={13} />, color: "#D4AF37", text: "TKT-1007 opened by Neha Kapoor", time: "6h ago" },
-  { icon: <CheckCircle2 size={13} />, color: "#00A86B", text: "TKT-1008 resolved by Raj M.", time: "4h ago" },
-  { icon: <AlertTriangle size={13} />, color: "#f97316", text: "TKT-1002 priority upgraded to High", time: "2h ago" },
-];
+const ACTIVITY: Array<{ icon: string; color: string; text: string; time: string }> = [];
 
 const WEEKLY_VOLUME = [42, 38, 55, 47, 61, 53, 44];
 const WEEKLY_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const TOP_CATEGORIES = [
-  { label: "Integrations", pct: 28, color: "#ef4444" },
-  { label: "Finance", pct: 22, color: "#f97316" },
-  { label: "Access", pct: 18, color: "#D4AF37" },
-  { label: "Automation", pct: 16, color: "#00A86B" },
-  { label: "Other", pct: 16, color: "#6366f1" },
-];
+const TOP_CATEGORIES: Array<{ label: string; pct: number; color: string }> = [];
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 const PRIORITY_COLORS: Record<Priority, { bg: string; text: string; border: string }> = {
@@ -493,11 +289,9 @@ function TicketsTab({ tickets, setTickets }: { tickets: Ticket[]; setTickets: Re
   }
 
   function handleAssign() {
-    updateSelectedTicket((t) => {
-      const idx = AGENTS.findIndex((a) => a.name === t.assignee);
-      const next = AGENTS[(idx + 1) % AGENTS.length];
-      return { ...t, assignee: next.name };
-    });
+    // Assign to the signed-in agent (there is no separate agent roster yet).
+    const me = getCurrentUserName() || "You";
+    updateSelectedTicket((t) => ({ ...t, assignee: me }));
   }
 
   function handleEscalate() {
@@ -734,9 +528,13 @@ function isRealConversationId(id: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 }
 
+const NO_CHAT: ChatSession = { id: "", customer: "", status: "waiting", lastMsg: "", time: "" };
+
 function LiveChatTab() {
   const [sessions, setSessions] = useState<ChatSession[]>(CHAT_SESSIONS);
-  const [activeChat, setActiveChat] = useState<ChatSession>(CHAT_SESSIONS[0]);
+  const [activeChatState, setActiveChat] = useState<ChatSession | null>(null);
+  // Placeholder while no conversation exists; its id never matches a real conversation, so no requests fire.
+  const activeChat: ChatSession = activeChatState ?? sessions[0] ?? NO_CHAT;
   const [msg, setMsg] = useState("");
   const [showCanned, setShowCanned] = useState(false);
   const [isTyping] = useState(true);
@@ -820,7 +618,18 @@ function LiveChatTab() {
     const remaining = sessions.filter((c) => c.id !== activeChat.id);
     setSessions(remaining);
     const fallback = remaining.find((c) => c.status === "active") ?? remaining[0];
-    if (fallback) setActiveChat(fallback);
+    setActiveChat(fallback ?? null);
+  }
+
+  if (sessions.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center text-center h-full py-16 px-6 rounded-2xl border border-white/[0.07] bg-white/[0.02]">
+        <p className="text-sm font-semibold text-slate-200">No live conversations yet</p>
+        <p className="text-xs text-slate-500 mt-1 max-w-sm">
+          Website chat, Instagram and Messenger conversations appear here as soon as a visitor writes in.
+        </p>
+      </div>
+    );
   }
 
   return (

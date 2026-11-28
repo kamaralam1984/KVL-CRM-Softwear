@@ -233,7 +233,7 @@ export default function Team() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-[11px] text-slate-500 mb-1 block">Full Name *</label>
-              <input className={inputCls} placeholder="Sarah Chen" value={form.name} onChange={set("name")} />
+              <input className={inputCls} placeholder="Full name" value={form.name} onChange={set("name")} />
             </div>
             <div>
               <label className="text-[11px] text-slate-500 mb-1 block">Email</label>

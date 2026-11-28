@@ -46,6 +46,12 @@ export default function BroadcastTab() {
   };
   const specKey = JSON.stringify(spec);
   const specRef = useRef(spec);
+  // Clock for the send-window / past-schedule notices; ticks so they stay accurate while the form is open.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => { specRef.current = spec; });
 
   // Live audience count (debounced) while composing.
@@ -84,8 +90,8 @@ export default function BroadcastTab() {
   });
   const isQr = data.provider === "qr";
   const modes = (isQr ? ["text", "media"] : ["text", "media", "template"]) as ("text" | "media" | "template")[];
-  const nowH = istHour();
-  const outsideWindow = d.useWindow && !d.schedule && !inSendWindow(d.wStart, d.wEnd);
+  const nowH = istHour(now);
+  const outsideWindow = d.useWindow && !d.schedule && !inSendWindow(d.wStart, d.wEnd, now);
   const sendable = preview?.sendable ?? 0;
   const etaMin = isQr ? etaMinutes(sendable) : 0; // QR service paces 4–9 s per message + typing delay
   const qr = data.qr;
@@ -234,7 +240,7 @@ export default function BroadcastTab() {
                 {outsideWindow && <p className="text-[11px] text-amber-400 border border-amber-500/30 bg-amber-500/10 rounded-lg p-2">⏰ It is {nowH}:00 IST now — outside {d.wStart}:00–{d.wEnd}:00. “Send now” will queue and start at {d.wStart}:00 IST. Untick the window to send immediately.</p>}
                 {etaMin > 0 && <p className="text-[10px] text-slate-400">Estimated time: ~{formatEta(etaMin)} for {sendable} messages (paced to protect your number).</p>}
                 <Field label="Schedule (optional, your device’s local time — leave empty to start now)"><div className="flex gap-1.5"><input type="datetime-local" className={inputCls} value={d.schedule} onChange={(e) => set("schedule", e.target.value)} />{d.schedule && <Btn type="button" onClick={() => set("schedule", "")}>Clear</Btn>}</div></Field>
-                {d.schedule && new Date(d.schedule).getTime() <= Date.now() && <p className="text-[11px] text-amber-400">⏰ Yeh time nikal chuka hai — broadcast turant shuru hoga. “Clear” dabao to normal “Send now” ban jayega.</p>}
+                {d.schedule && new Date(d.schedule).getTime() <= now.getTime() && <p className="text-[11px] text-amber-400">⏰ Yeh time nikal chuka hai — broadcast turant shuru hoga. “Clear” dabao to normal “Send now” ban jayega.</p>}
                 <div className="flex gap-1.5 items-end">
                   <div className="flex-1"><Field label="Send a test to my number first"><input className={inputCls} value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="+91 …" /></Field></div>
                   <Btn disabled={busy === "test" || !testPhone.trim() || (d.mode === "template" ? !tpl : !d.body.trim() && !d.mediaUrl.trim())} onClick={sendTest}>{busy === "test" ? "…" : "Send test"}</Btn>

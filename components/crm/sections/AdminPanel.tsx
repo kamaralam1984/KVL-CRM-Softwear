@@ -123,7 +123,7 @@ function UserModal({ user, onSave, onClose, mode }: {
           ].map(f => (
             <div key={f.key}>
               <label className="text-xs text-slate-500 mb-1 block">{f.label}</label>
-              <input value={(form as any)[f.key]} onChange={e => setForm({ ...form, [f.key]: e.target.value })} placeholder={f.placeholder} type={f.type}
+              <input value={form[f.key as "name" | "email" | "role" | "password"]} onChange={e => setForm({ ...form, [f.key]: e.target.value })} placeholder={f.placeholder} type={f.type}
                 className="w-full bg-white/[0.05] border border-white/[0.08] rounded-xl px-4 py-2.5 text-sm text-slate-200 outline-none focus:border-blue-500/50 placeholder-slate-600" />
             </div>
           ))}
@@ -615,7 +615,7 @@ export default function AdminPanel() {
       {/* ── Tab bar ── */}
       <div className="flex gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06] overflow-x-auto">
         {tabs.map(t => { const Icon = t.icon; return (
-          <button key={t.id} onClick={() => setTab(t.id as any)}
+          <button key={t.id} onClick={() => setTab(t.id as typeof tab)}
             className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all flex-shrink-0",
               tab === t.id ? "bg-blue-600 text-white shadow" : "text-slate-500 hover:text-slate-300")}>
             <Icon size={13} />{t.label}
@@ -967,7 +967,7 @@ export default function AdminPanel() {
                   ].map(s => (
                     <div key={s.field} className="flex items-center justify-between py-2 border-b border-white/[0.05]">
                       <div><p className="text-sm text-slate-200">{s.label}</p><p className="text-xs text-slate-500">{s.desc}</p></div>
-                      <input type="number" value={(config as any)[s.field] ?? ""}
+                      <input type="number" value={config[s.field as "trialDays" | "maxUsers"] ?? ""}
                         onChange={e => setConfig(c => ({ ...c, [s.field]: e.target.value ? +e.target.value : null }))}
                         placeholder="∞" className="w-20 bg-white/[0.05] border border-white/[0.08] rounded-lg px-3 py-1.5 text-sm text-slate-200 text-center outline-none focus:border-blue-500/50 placeholder-slate-600" />
                     </div>
@@ -1000,7 +1000,7 @@ export default function AdminPanel() {
                             {[["Name","name"],["Monthly ($)","price"],["Annual ($)","annualPrice"],["Max Users","maxUsers"]].map(([lbl,fld]) => (
                               <div key={fld}>
                                 <label className="text-[10px] text-slate-500 mb-1 block">{lbl}</label>
-                                <input type={fld==="name"?"text":"number"} value={(planForm as any)[fld] ?? ""}
+                                <input type={fld==="name"?"text":"number"} value={planForm[fld as "name" | "price" | "annualPrice" | "maxUsers"] ?? ""}
                                   onChange={e => setPlanForm({ ...planForm, [fld]: fld==="name" ? e.target.value : (e.target.value ? +e.target.value : null) } as SaasPlan)}
                                   className="w-full bg-white/[0.05] border border-white/[0.08] rounded-lg px-3 py-1.5 text-sm text-slate-200 outline-none focus:border-blue-500/50" />
                               </div>

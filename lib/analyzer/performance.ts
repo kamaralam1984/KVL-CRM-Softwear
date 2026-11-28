@@ -45,6 +45,14 @@ function clampScore(n: number): number {
 // ---- PageSpeed (real data) -------------------------------------------------
 
 type LighthouseAudit = { numericValue?: number; score?: number | null };
+/** The subset of the PageSpeed Insights v5 response this module reads. */
+type PageSpeedResponse = {
+  lighthouseResult?: {
+    audits?: Record<string, LighthouseAudit>;
+    categories?: { performance?: { score?: number | null } };
+  };
+  loadingExperience?: { metrics?: Record<string, { percentile?: number; category?: string }> };
+};
 
 async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
   const controller = new AbortController();
@@ -71,7 +79,7 @@ async function analyzeWithPageSpeed(
     throw new Error(`PageSpeed HTTP ${res.status}`);
   }
 
-  const data: any = await res.json();
+  const data = (await res.json()) as PageSpeedResponse;
   const lh = data?.lighthouseResult;
   if (!lh) throw new Error("PageSpeed: missing lighthouseResult");
 

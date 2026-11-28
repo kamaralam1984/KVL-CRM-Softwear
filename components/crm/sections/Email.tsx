@@ -6,6 +6,7 @@ import { emailCampaigns as initialCampaigns } from "@/lib/data";
 import { getEmailCampaigns, createEmailCampaign, updateEmailCampaign, deleteEmailCampaign } from "@/lib/actions/emailCampaigns";
 import { cn } from "@/lib/utils";
 import Modal from "@/components/ui/modal";
+import { SITE_CONTACT } from "@/lib/siteContact";
 
 const statusStyles: Record<string, { bg: string; text: string; border: string }> = {
   sent: { bg: "bg-emerald-500/10", text: "text-emerald-400", border: "border-emerald-500/20" },
@@ -285,12 +286,12 @@ export default function Email() {
       <Modal open={!!previewTemplate} onClose={() => setPreviewTemplate(null)} title={`Template: ${previewTemplate}`}>
         <div className="space-y-3">
           <div className="p-4 rounded-xl bg-white/[0.03] border border-crm-border text-xs text-slate-400 leading-relaxed">
-            <p className="text-slate-300 font-medium mb-2">Subject: {previewTemplate} — FreedomWithAI</p>
+            <p className="text-slate-300 font-medium mb-2">Subject: {previewTemplate} — {SITE_CONTACT.company}</p>
             <p>Hi {"{first_name}"},</p>
             <br />
             <p>This is a preview of your <span className="text-blue-400">{previewTemplate}</span> template. Customize the content to match your brand voice and messaging.</p>
             <br />
-            <p>Best regards,<br /><span className="text-slate-300">The FreedomWithAI Team</span></p>
+            <p>Best regards,<br /><span className="text-slate-300">The {SITE_CONTACT.company} Team</span></p>
           </div>
           <div className="flex gap-2">
             <button onClick={() => setPreviewTemplate(null)} className="flex-1 py-2 rounded-xl border border-crm-border text-xs text-slate-400 hover:bg-white/[0.04] transition-colors">Close</button>

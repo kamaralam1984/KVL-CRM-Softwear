@@ -1,9 +1,11 @@
 "use client";
 import { useState, useEffect } from "react";
+import { useHydrated } from "@/lib/hooks/useHydrated";
 import Link from "next/link";
 import { loadPricing, type PricingConfig, DEFAULT_PRICING } from "@/lib/superAdmin";
 import { kvlAnalytics } from "@/lib/tracking/sdk/client";
 import MissedCallBanner from "@/components/marketing/MissedCallBanner";
+import { COPYRIGHT } from "@/lib/siteContact";
 
 const faqs = [
   { q: "Is there a free trial?", a: "Yes. Every plan comes with a full-featured free trial. No credit card is required to start." },
@@ -22,15 +24,16 @@ function gridColsClass(count: number): string {
 }
 
 export default function PricingPage() {
-  const [pricing, setPricing] = useState<PricingConfig>(DEFAULT_PRICING);
+  const hydrated = useHydrated();
+  // Set by the "pricing-updated" event; until then the saved config is read once hydrated.
+  const [updatedPricing, setUpdatedPricing] = useState<PricingConfig | null>(null);
+  const [savedPricing] = useState(loadPricing); // lazy, client-side read; not rendered until hydrated
+  const pricing = updatedPricing ?? (hydrated ? savedPricing : DEFAULT_PRICING);
   const [annual, setAnnual] = useState(false);
   const [priceKey, setPriceKey] = useState(0);
 
   useEffect(() => {
-    setPricing(loadPricing());
-    const handler = () => {
-      setPricing(loadPricing());
-    };
+    const handler = () => setUpdatedPricing(loadPricing());
     window.addEventListener("pricing-updated", handler);
     return () => window.removeEventListener("pricing-updated", handler);
   }, []);
@@ -274,7 +277,7 @@ export default function PricingPage() {
             <Link key={l} href={h} className="hover:text-white transition-colors">{l}</Link>
           ))}
         </div>
-        © 2025 Maxness · FreedomWithAI. All rights reserved.
+        {COPYRIGHT}
       </footer>
 
       <style>{`

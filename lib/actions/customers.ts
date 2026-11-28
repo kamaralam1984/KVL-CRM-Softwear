@@ -4,10 +4,12 @@ import { customers as seedCustomers } from "@/lib/data";
 import { triggerChurnAlert } from "@/lib/automation/engine";
 import { crossedHealthThreshold } from "@/lib/automation/health";
 import { runCustomGraphs } from "@/lib/automation/graph/dispatch";
+import { requirePermission } from "@/lib/security/requireAction";
 
 export type Customer = (typeof seedCustomers)[number];
 
 export async function getCustomers(): Promise<Customer[]> {
+  await requirePermission("customers", "read");
   const db = getDb();
   const { data, error } = await db
     .from("customers")
@@ -19,6 +21,7 @@ export async function getCustomers(): Promise<Customer[]> {
 }
 
 export async function createCustomer(customer: Omit<Customer, "id">): Promise<Customer> {
+  await requirePermission("customers", "create");
   const db = getDb();
   const { data, error } = await db
     .from("customers")
@@ -30,6 +33,7 @@ export async function createCustomer(customer: Omit<Customer, "id">): Promise<Cu
 }
 
 export async function updateCustomer(id: number, patch: Partial<Customer>): Promise<Customer> {
+  await requirePermission("customers", "update");
   const db = getDb();
   // Only look up the previous score when the health is actually being changed.
   let previousHealth: number | null = null;
@@ -62,6 +66,7 @@ export async function updateCustomer(id: number, patch: Partial<Customer>): Prom
 }
 
 export async function deleteCustomer(id: number): Promise<void> {
+  await requirePermission("customers", "delete");
   const db = getDb();
   const { error } = await db.from("customers").delete().eq("id", id);
   if (error) throw new Error(error.message);

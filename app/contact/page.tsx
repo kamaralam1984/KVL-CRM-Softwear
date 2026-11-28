@@ -1,10 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef } from "react";
+import { useHydrated } from "@/lib/hooks/useHydrated";
 import { kvlAnalytics } from "@/lib/tracking/sdk/client";
 import { submitWebFormLead } from "@/lib/actions/webFormSubmissions";
 import MissedCallBanner from "@/components/marketing/MissedCallBanner";
 import TruecallerButton from "@/components/marketing/TruecallerButton";
+import { SITE_CONTACT, whatsappLink, COPYRIGHT } from "@/lib/siteContact";
 
 const subjects = [
   "General Inquiry",
@@ -50,13 +52,10 @@ export default function ContactPage() {
   const [form, setForm] = useState({ name: "", email: "", company: "", subject: "", message: "" });
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [tcStatus, setTcStatus] = useState<"verified" | "failed" | null>(null);
+  const hydrated = useHydrated();
+  const tcParam = hydrated ? new URLSearchParams(window.location.search).get("truecaller") : null;
+  const tcStatus = tcParam === "verified" || tcParam === "failed" ? tcParam : null;
   const formStarted = useRef(false);
-
-  useEffect(() => {
-    const status = new URLSearchParams(window.location.search).get("truecaller");
-    if (status === "verified" || status === "failed") setTcStatus(status);
-  }, []);
 
   const trackFormStart = () => {
     if (formStarted.current) return;
@@ -64,13 +63,20 @@ export default function ContactPage() {
     kvlAnalytics.track("form_start", { form: "contact" });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [submitError, setSubmitError] = useState("");
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
-    kvlAnalytics.track("form_submit", { form: "contact", subject: form.subject, message: form.message });
+    setSubmitError("");
+    const res = await submitWebFormLead({ name: form.name, email: form.email, company: form.company, message: `[${form.subject}] ${form.message}` })
+      .catch(() => ({ ok: false as const, error: "Network error — please try again." }));
+    setLoading(false);
+    if (!res.ok) { setSubmitError(res.error); return; }
+    kvlAnalytics.track("form_submit", { form: "contact", subject: form.subject });
     kvlAnalytics.identify({ name: form.name, email: form.email, company: form.company });
-    submitWebFormLead({ name: form.name, email: form.email, company: form.company, message: `[${form.subject}] ${form.message}` }).catch(() => {});
-    setTimeout(() => { setLoading(false); setSubmitted(true); }, 1200);
+    setSubmitted(true);
   };
 
   return (
@@ -103,21 +109,21 @@ export default function ContactPage() {
               icon: "💬",
               title: "Sales & Pricing",
               desc: "Talk to our sales team about plans, pricing, annual contracts, nonprofit discounts, or a personalized product demo.",
-              detail: "sales@aicrmpro.com",
+              detail: SITE_CONTACT.salesEmail,
               time: "Response within 2 hours",
             },
             {
               icon: "🛠️",
               title: "Technical Support",
               desc: "Get help with data migration, integrations, API access, account issues, or any technical problem you encounter.",
-              detail: "support@aicrmpro.com",
+              detail: SITE_CONTACT.email,
               time: "Response within 4 hours",
             },
             {
               icon: "🤝",
               title: "Partnerships",
               desc: "Interested in becoming a reseller, building an integration, or co-marketing? Our partnerships team wants to connect.",
-              detail: "partners@aicrmpro.com",
+              detail: SITE_CONTACT.email,
               time: "Response within 1 business day",
             },
           ].map((c) => (
@@ -125,7 +131,9 @@ export default function ContactPage() {
               <div className="text-3xl mb-4">{c.icon}</div>
               <h2 className="text-base font-bold text-white mb-2">{c.title}</h2>
               <p className="text-sm text-slate-400 leading-relaxed mb-4">{c.desc}</p>
-              <p className="text-sm text-blue-400 font-medium">{c.detail}</p>
+              {c.detail
+                ? <a href={`mailto:${c.detail}?subject=${encodeURIComponent(c.title)}`} className="text-sm text-blue-400 font-medium hover:underline">{c.detail}</a>
+                : <a href="#contact-form" className="text-sm text-blue-400 font-medium hover:underline">Use the form below →</a>}
               <p className="text-xs text-slate-500 mt-1">{c.time}</p>
             </div>
           ))}
@@ -156,7 +164,7 @@ export default function ContactPage() {
                 </p>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form id="contact-form" onSubmit={handleSubmit} className="space-y-4">
                 <TruecallerButton />
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
@@ -220,6 +228,7 @@ export default function ContactPage() {
                   />
                 </div>
 
+                {submitError && <p role="alert" className="text-sm text-red-400">{submitError}</p>}
                 <button
                   type="submit"
                   disabled={loading}
@@ -242,18 +251,33 @@ export default function ContactPage() {
               <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-6 space-y-4 text-sm text-slate-400">
                 <div>
                   <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Company</p>
-                  <p className="text-white font-semibold">FreedomWithAI</p>
+                  <p className="text-white font-semibold">{SITE_CONTACT.company}</p>
                   <p>Operating Maxness platform</p>
                 </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">General Inquiries</p>
-                  <p className="text-blue-400">hello@aicrmpro.com</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Legal & Privacy</p>
-                  <p className="text-blue-400">legal@aicrmpro.com</p>
-                  <p className="text-blue-400">privacy@aicrmpro.com</p>
-                </div>
+                {SITE_CONTACT.email && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">General & Support</p>
+                    <a href={`mailto:${SITE_CONTACT.email}`} className="text-blue-400 hover:underline">{SITE_CONTACT.email}</a>
+                  </div>
+                )}
+                {SITE_CONTACT.salesEmail && SITE_CONTACT.salesEmail !== SITE_CONTACT.email && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Sales & Quotes</p>
+                    <a href={`mailto:${SITE_CONTACT.salesEmail}`} className="text-blue-400 hover:underline">{SITE_CONTACT.salesEmail}</a>
+                  </div>
+                )}
+                {SITE_CONTACT.phone && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Phone</p>
+                    <a href={`tel:${SITE_CONTACT.phone.replace(/\s/g, "")}`} className="text-blue-400 hover:underline">{SITE_CONTACT.phone}</a>
+                  </div>
+                )}
+                {whatsappLink() && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">WhatsApp</p>
+                    <a href={whatsappLink("Hi, I'd like to know more about your services.") ?? "#"} target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:underline">Chat with us on WhatsApp →</a>
+                  </div>
+                )}
                 <div>
                   <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Support Hours</p>
                   <p>Monday – Friday: 9 AM – 8 PM UTC</p>
@@ -269,12 +293,12 @@ export default function ContactPage() {
             <div className="rounded-2xl border border-blue-500/20 bg-blue-500/5 p-6">
               <h3 className="text-sm font-bold text-white mb-2">Want a Live Demo?</h3>
               <p className="text-xs text-slate-400 leading-relaxed mb-3">Book a 30-minute personalized walkthrough with one of our product specialists. We will show you exactly how Maxness can work for your specific industry and team size.</p>
-              <p className="text-xs text-blue-400 font-medium">Select "Sales & Pricing" in the form →</p>
+              <p className="text-xs text-blue-400 font-medium">Select &quot;Sales & Pricing&quot; in the form →</p>
             </div>
 
             <div className="rounded-2xl border border-violet-500/20 bg-violet-500/5 p-6">
               <h3 className="text-sm font-bold text-white mb-2">Enterprise Inquiries</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">For teams over 25 users, custom SLAs, white-label options, SSO/SAML, or dedicated infrastructure — contact our enterprise sales team directly at <span className="text-violet-400">enterprise@aicrmpro.com</span>.</p>
+              <p className="text-xs text-slate-400 leading-relaxed">For teams over 25 users, custom SLAs, white-label options, SSO/SAML, or dedicated infrastructure — contact our enterprise sales team {SITE_CONTACT.salesEmail ? <>directly at <a href={`mailto:${SITE_CONTACT.salesEmail}?subject=Enterprise`} className="text-violet-400 hover:underline">{SITE_CONTACT.salesEmail}</a></> : <>using the form above</>}.</p>
             </div>
 
             <MissedCallBanner />
@@ -310,7 +334,7 @@ export default function ContactPage() {
             <Link key={l} href={h} className="hover:text-white transition-colors">{l}</Link>
           ))}
         </div>
-        © 2025 Maxness · FreedomWithAI. All rights reserved.
+        {COPYRIGHT}
       </footer>
     </div>
   );

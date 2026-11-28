@@ -199,7 +199,7 @@ export default function Deals() {
             </div>
             <div>
               <label className="text-[11px] text-slate-500 mb-1 block">Owner</label>
-              <input className={inputCls} placeholder="Sarah Chen" value={form.owner} onChange={set("owner")} />
+              <input className={inputCls} placeholder="Owner name" value={form.owner} onChange={set("owner")} />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">

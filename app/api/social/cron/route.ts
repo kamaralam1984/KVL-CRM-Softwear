@@ -9,17 +9,13 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { publishDueSocialPosts } from "@/lib/actions/socialPosts";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const secret = process.env.SOCIAL_CRON_SECRET ?? process.env.CRON_SECRET;
-  if (secret) {
-    const auth = req.headers.get("authorization");
-    if (auth !== `Bearer ${secret}`) {
-      return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
-    }
-  }
+  const guard = await guardApiRequest(req, { secrets: ["SOCIAL_CRON_SECRET", "CRON_SECRET"] });
+  if (!guard.ok) return guard.response;
 
   try {
     const result = await publishDueSocialPosts();

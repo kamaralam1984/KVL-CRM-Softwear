@@ -197,7 +197,7 @@ export default function Finance() {
         <div className="space-y-3">
           <div>
             <label className="text-[11px] text-slate-500 mb-1 block">Client Name *</label>
-            <input className={inputCls} placeholder="TechNova Inc" value={form.client} onChange={set("client")} />
+            <input className={inputCls} placeholder="Company name" value={form.client} onChange={set("client")} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

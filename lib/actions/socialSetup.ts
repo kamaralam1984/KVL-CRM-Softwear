@@ -3,7 +3,7 @@
 // a real login (assertCanStrict). Tokens are encrypted in the database and never sent back to the browser
 // unmasked; the Meta "find my Pages" helper keeps the Page token on the server.
 
-import { assertCanStrict } from "@/lib/security/requireAction";
+import { assertCanStrict, requirePermission } from "@/lib/security/requireAction";
 import { rateLimit } from "@/lib/security/rateLimit";
 import { encryptionAvailable } from "@/lib/security/secretBox";
 import {
@@ -32,6 +32,7 @@ export interface SocialSetup {
 export interface SocialTest { ok: boolean; lines: Line[]; error?: string; testedAt: number }
 
 export async function getSocialSetup(token?: string): Promise<SocialSetup | null> {
+  await requirePermission("social", "read", token);
   if (!(await guard(token))) return null;
   const cfg = await loadSocialConfig(true);
   const env = await socialEnv();
@@ -52,11 +53,13 @@ export async function getSocialSetup(token?: string): Promise<SocialSetup | null
 }
 
 export async function saveSocialSetup(patch: Partial<SocialConfig>, token?: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("social", "update", token);
   if (!(await guard(token))) return { ok: false, error: DENIED };
   return saveSocialConfig(patch);
 }
 
 export async function disconnectSocial(group: SocialGroup, token?: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("social", "update", token);
   if (!(await guard(token))) return { ok: false, error: DENIED };
   if (!(group in ENV_NAMES)) return { ok: false, error: "Unknown platform." };
   return (await clearSocialGroup(group)) ? { ok: true } : { ok: false, error: "Could not disconnect." };
@@ -85,6 +88,7 @@ async function metaTokenLines(token: string, appId: string, appSecret: string): 
 
 /** Live check of one platform with the credentials currently in effect (CRM-saved, else .env). */
 export async function testSocialConnection(platform: SocialPlatform, token?: string): Promise<SocialTest> {
+  await requirePermission("social", "create", token);
   const fail = (error: string, lines: Line[] = []): SocialTest => ({ ok: false, lines, error, testedAt: Date.now() });
   if (!(await guard(token))) return fail(DENIED);
   if (!rateLimit("social-setup", 40, 60_000).allowed) return fail("Too many checks — wait a minute and try again.");
@@ -157,6 +161,7 @@ async function listPages(userToken: string): Promise<{ ok: true; pages: MetaPage
 
 /** Step 1 — list Pages (id, name, linked Instagram). The Page tokens themselves stay on the server. */
 export async function discoverMetaPages(userToken: string, token?: string): Promise<{ ok: boolean; pages: { id: string; name: string; igId?: string; igUsername?: string }[]; error?: string }> {
+  await requirePermission("social", "create", token);
   if (!(await guard(token))) return { ok: false, pages: [], error: DENIED };
   if (!rateLimit("social-setup", 40, 60_000).allowed) return { ok: false, pages: [], error: "Too many requests — wait a minute." };
   const ut = String(userToken ?? "").trim();
@@ -172,6 +177,7 @@ export async function discoverMetaPages(userToken: string, token?: string): Prom
 /** Step 2 — save the chosen Page (and its linked Instagram). If App ID + Secret are given the user token is first
  *  exchanged for a long-lived one, which makes the Page token non-expiring. */
 export async function connectMetaPage(input: { userToken: string; pageId: string; appId?: string; appSecret?: string }, token?: string): Promise<{ ok: boolean; name?: string; instagram?: string; error?: string }> {
+  await requirePermission("social", "create", token);
   if (!(await guard(token))) return { ok: false, error: DENIED };
   if (!rateLimit("social-setup", 40, 60_000).allowed) return { ok: false, error: "Too many requests — wait a minute." };
   const pageId = String(input.pageId ?? "").replace(/\D/g, "");

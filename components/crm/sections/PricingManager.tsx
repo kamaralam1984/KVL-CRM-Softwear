@@ -372,23 +372,13 @@ function Toggle({
 // ─── main component ───────────────────────────────────────────────────────────
 
 export default function PricingManager() {
-  const [pricing, setPricing] = useState<PricingConfig>(DEFAULT_PRICING);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pricing, setPricing] = useState<PricingConfig>(loadPricing);
+  const [chosenId, setSelectedId] = useState<string | null>(null);
+  // Falls back to the first plan when nothing is selected.
+  const selectedId = chosenId ?? pricing.plans[0]?.id ?? null;
   const [saved, setSaved] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const deleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // load from localStorage on mount
-  useEffect(() => {
-    setPricing(loadPricing());
-  }, []);
-
-  // auto-select first plan
-  useEffect(() => {
-    if (!selectedId && pricing.plans.length > 0) {
-      setSelectedId(pricing.plans[0].id);
-    }
-  }, [pricing.plans, selectedId]);
 
   const selectedPlan = pricing.plans.find((p) => p.id === selectedId) ?? null;
 

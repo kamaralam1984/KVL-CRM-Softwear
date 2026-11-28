@@ -6,8 +6,10 @@ import {
   Check, AlertCircle, Globe, Code, Shield, Sun, Moon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { readInitialTheme } from "@/components/crm/ThemeContext";
 import { isAuthEnabled, signInWithPassword, signUp as apiSignUp, requestPasswordReset, startOAuth, consumeOAuthHash } from "@/lib/auth/client";
 import { makeDemoToken } from "@/lib/security/demoToken";
+import { COPYRIGHT } from "@/lib/siteContact";
 
 /* ── Types ───────────────────────────────────────────── */
 export interface AuthUser {
@@ -26,13 +28,11 @@ interface AuthProps {
   onBack?: () => void;
 }
 
-/* ── Demo fallback ───────────────────────────────────── */
-const DEMO_ACCOUNTS: Record<string, { id: string; password: string; name: string; role: string }> = {
-  "kamaralam137@gmail.com":  { id: "sa", password: "K12345678", name: "Super Admin", role: "Super Admin" },
-  "kamaralamjdu@gmail.com": { id: "1",  password: "demo123",  name: "Animesh",     role: "Admin" },
-  "sarah@aicrmpro.com":        { id: "2",  password: "demo123",  name: "Sarah Chen",  role: "Senior AE" },
-  "demo@crm.com":              { id: "3",  password: "demo",     name: "Demo User",   role: "Viewer" },
-};
+/* ── Demo fallback ───────────────────────────────────
+   Without a database there are no real accounts: any email + password (min 4 chars)
+   opens a local, browser-only workspace with Admin access. No credentials live in the
+   source, and the server rejects these demo sessions once real auth is configured. */
+const DEMO_ROLE = "Admin";
 
 /* ── Password strength ───────────────────────────────── */
 function passwordStrength(pw: string) {
@@ -80,7 +80,7 @@ function Particles({ dark }: { dark: boolean }) {
 
 /* ── Main Component ──────────────────────────────────── */
 export default function Auth({ onAuth, onBack }: AuthProps) {
-  const [dark,     setDark]     = useState(true);
+  const [dark,     setDark]     = useState(readInitialTheme);
   const [tab,      setTab]      = useState<"login"|"signup">("login");
   const [showPw,   setShowPw]   = useState(false);
   const [showPw2,  setShowPw2]  = useState(false);
@@ -115,10 +115,6 @@ export default function Auth({ onAuth, onBack }: AuthProps) {
 
   const pwStr = passwordStrength(sPw);
 
-  useEffect(() => {
-    const saved = localStorage.getItem("kvl_theme");
-    if (saved) setDark(saved === "dark");
-  }, []);
   const toggleDark = () => {
     const next = !dark;
     setDark(next);
@@ -161,13 +157,9 @@ export default function Auth({ onAuth, onBack }: AuthProps) {
 
     await new Promise(r => setTimeout(r, 700));
     if (lPw.length < 4) { setLoading(false); setError("Password must be at least 4 characters."); return; }
-    // Known demo accounts keep their role; any other email gets Member access
-    const knownAcc = DEMO_ACCOUNTS[lEmail.toLowerCase()];
-    const name = knownAcc
-      ? knownAcc.name
-      : lEmail.split("@")[0].replace(/[._-]/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-    const role = knownAcc ? knownAcc.role : "Member";
-    const userId = knownAcc ? knownAcc.id : `u_${lEmail.replace(/[^a-z0-9]/gi, "")}`;
+    const name = lEmail.split("@")[0].replace(/[._-]/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+    const role = DEMO_ROLE;
+    const userId = `u_${lEmail.replace(/[^a-z0-9]/gi, "")}`;
     const user: AuthUser = { id: userId, name, email: lEmail.toLowerCase(), role, avatar: name.split(" ").map((w:string) => w[0]).join("").substring(0,2).toUpperCase(), accessToken: makeDemoToken(userId, role) };
     if (remember) localStorage.setItem("crm_user", JSON.stringify(user));
     setLoading(false);
@@ -360,20 +352,6 @@ export default function Auth({ onAuth, onBack }: AuthProps) {
                       </div>
                       Remember me
                     </button>
-                    <div className="flex items-center gap-1.5">
-                      {[
-                        { label:"Admin",  email:"kamaralamjdu@gmail.com", pw:"demo123", bg:"rgba(212,175,55,0.1)",  brd:"rgba(212,175,55,0.3)",  col:"#D4AF37" },
-                        { label:"Sales",  email:"sarah@aicrmpro.com",        pw:"demo123", bg:"rgba(0,132,61,0.1)",   brd:"rgba(0,132,61,0.3)",   col:"#00843D" },
-                        { label:"Viewer", email:"demo@crm.com",              pw:"demo",    bg:"rgba(128,128,128,0.1)",brd:"rgba(128,128,128,0.2)", col: text2 },
-                      ].map(d => (
-                        <button key={d.label} type="button"
-                          onClick={() => { setLEmail(d.email); setLPw(d.pw); setError(""); }}
-                          className="text-[10px] font-bold px-2 py-0.5 rounded-full border transition-all"
-                          style={{ background: d.bg, borderColor: d.brd, color: d.col }}>
-                          {d.label}
-                        </button>
-                      ))}
-                    </div>
                   </div>
 
                   <motion.button type="submit" disabled={loading}
@@ -550,7 +528,7 @@ export default function Auth({ onAuth, onBack }: AuthProps) {
         </motion.div>
 
         <p className="text-center text-[11px] mt-5" style={{ color: text3 }}>
-          © 2026 Maxness · FreedomWithAI
+          {COPYRIGHT}
         </p>
       </div>
     </div>

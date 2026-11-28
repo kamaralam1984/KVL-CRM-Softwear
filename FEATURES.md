@@ -168,13 +168,9 @@ Else (demo mode):
   → New email → name auto-generated, role = Member
 ```
 
-### Known Demo Accounts:
-| Email | Password | Role |
-|-------|----------|------|
-| animesh@freedomwithai.com | demo123 | Admin |
-| sarah@aicrmpro.com | demo123 | Senior AE |
-| demo@crm.com | demo | Viewer |
-| *any email* | *any 4+ chars* | Member |
+### Demo mode
+Without a database, any email + a 4+ character password opens a local, browser-only workspace
+with Admin access. No accounts or passwords are stored in the source code.
 
 ---
 
@@ -558,4 +554,4 @@ crm-app/
 
 ---
 
-*Built with ❤️ by FreedomWithAI · KVl CRM © 2026*
+*Built with ❤️ by KVL Business Solutions · Maxness © 2026*

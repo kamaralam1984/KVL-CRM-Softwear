@@ -6,15 +6,23 @@ import type { ScoredLead } from "../types";
 import { generateMessage } from "./message";
 import { sendEmail, sendWhatsapp, sendSms, queueCall } from "./channels";
 import type { OutreachConfig, OutreachResult } from "./types";
+import type { BusinessInsight } from "../insights";
+import { requirePermission } from "@/lib/security/requireAction";
 
 export async function runOutreach(
   leads: ScoredLead[],
   config: OutreachConfig,
+  insights?: BusinessInsight[], // same order as `leads`; tailors each message to the business
 ): Promise<OutreachResult[]> {
+  await requirePermission("leads", "create");
   const results: OutreachResult[] = [];
 
-  for (const lead of leads) {
-    const msg = await generateMessage(lead, config.channels, config.sender);
+  for (const [i, lead] of leads.entries()) {
+    // Call tasks also carry the pre-written WhatsApp message, so always draft it.
+    const draftChannels = config.channels.includes("call") && !config.channels.includes("whatsapp")
+      ? [...config.channels, "whatsapp" as const]
+      : config.channels;
+    const msg = await generateMessage(lead, draftChannels, config.sender, insights?.[i]);
 
     for (const channel of config.channels) {
       try {

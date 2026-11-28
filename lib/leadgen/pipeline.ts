@@ -8,10 +8,12 @@
 
 import { getDb } from "@/lib/db";
 import { fetchFromSources, type SourcePlan } from "./sources";
-import { scoreLeads } from "./score";
+import { scoreLeads, statusFromScore } from "./score";
+import { analyzeBusiness, insightNotes } from "./insights";
 import { runOutreach } from "./outreach";
 import type { OutreachConfig, OutreachResult } from "./outreach/types";
 import type { RawLead, ScoredLead } from "./types";
+import { requirePermission } from "@/lib/security/requireAction";
 
 export type PipelineConfig = {
   // Legacy: plain queries run through Google Maps only.
@@ -29,12 +31,15 @@ export type PipelineResult = {
   saved: number;
   leads: ScoredLead[];
   usedMockData: boolean;
+  /** Sample (mock) leads discarded because their source has no API key configured. */
+  skippedMock: number;
   outreach?: OutreachResult[];
 };
 
 export async function runLeadGenPipeline(
   config: PipelineConfig,
 ): Promise<PipelineResult> {
+  await requirePermission("leads", "create");
   const target = config.dailyTarget ?? 10;
 
   // Build the source plan. Prefer explicit `sources`; else fall back to the
@@ -45,12 +50,15 @@ export async function runLeadGenPipeline(
       : [{ source: "google_maps", queries: config.queries ?? [] }];
 
   // 1. SOURCE — run every enabled source, merged into one list.
-  const sourced: RawLead[] = await fetchFromSources(plans, 20);
+  const allSourced: RawLead[] = await fetchFromSources(plans, 20);
 
-  // Every source falls back to mock data (sourceId prefixed "mock-") when its
-  // API key is missing/invalid — checking the actual leads is what tells us
-  // whether *any* source in this run served fabricated data.
-  const usedMockData = sourced.some((l) => l.sourceId?.startsWith("mock-"));
+  // Every source falls back to invented sample businesses (sourceId prefixed "mock-") when
+  // its API key is missing/invalid. Those must never reach the CRM: they'd sit among real
+  // leads and get emailed / called. Drop them here and report that a source isn't configured.
+  const isMock = (l: RawLead) => Boolean(l.sourceId?.startsWith("mock-"));
+  const skippedMock = allSourced.filter(isMock).length;
+  const usedMockData = skippedMock > 0;
+  const sourced = allSourced.filter((l) => !isMock(l));
 
   // 2. DEDUPE — within the batch (by email/phone) and against existing leads.
   const existing = await existingContactKeys();
@@ -62,21 +70,49 @@ export async function runLeadGenPipeline(
     return true;
   });
 
-  // 3. SCORE with AI, then keep the best `target`.
-  const scored = (await scoreLeads(fresh, config.idealCustomer))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, target);
+  // 3. UNDERSTAND each business (website? mobile-friendly? what to offer?) — free, no keys.
+  const insights = await mapLimit(fresh, 6, (l) => analyzeBusiness(l));
 
-  // 4. SAVE to the CRM leads table.
+  // 4. SCORE (AI if configured, else heuristic) + boost real website/software opportunities,
+  //    and carry everything we learned into the CRM record. Keep the best `target`.
+  const ranked = (await scoreLeads(fresh, config.idealCustomer)).map((lead, i) => {
+    const ins = insights[i];
+    const score = Math.min(99, lead.score + ins.scoreBoost);
+    return {
+      lead: {
+        ...lead,
+        score,
+        status: statusFromScore(score),
+        website: fresh[i].website ?? "",
+        address: fresh[i].address ?? "",
+        category: ins.typeLabel,
+        notes: insightNotes(ins),
+        tags: [...new Set([...lead.tags, ins.typeLabel, ...(ins.hasWebsite ? [] : ["No website"])])],
+      } satisfies ScoredLead,
+      insight: ins,
+    };
+  }).sort((a, b) => b.lead.score - a.lead.score).slice(0, target);
+  const scored = ranked.map((r) => r.lead);
+
+  // 5. SAVE to the CRM leads table.
   const saved = await saveLeads(scored);
 
-  // 5. OUTREACH — optionally reach out to every lead that actually made it
+  // 6. OUTREACH — optionally reach out to every lead that actually made it
   // into the CRM (saveLeads is one batch insert: saved is either 0, meaning
   // none persisted, or scored.length, meaning all of them did).
   let outreach: OutreachResult[] | undefined;
   if (config.outreach && config.outreach.channels.length > 0 && saved > 0) {
-    outreach = await runOutreach(scored.slice(0, saved), config.outreach);
+    outreach = await runOutreach(scored.slice(0, saved), config.outreach, ranked.slice(0, saved).map((r) => r.insight));
   }
+
+  await logRun({
+    source: plans.map((p) => p.source).join(","),
+    queries: plans.flatMap((p) => p.queries),
+    sourced: sourced.length,
+    saved,
+    skipped_mock: skippedMock,
+    outreach: outreach?.length ?? 0,
+  });
 
   return {
     sourced: sourced.length,
@@ -84,6 +120,7 @@ export async function runLeadGenPipeline(
     saved,
     leads: scored,
     usedMockData,
+    skippedMock,
     outreach,
   };
 }
@@ -111,4 +148,29 @@ async function saveLeads(leads: ScoredLead[]): Promise<number> {
     return 0;
   }
   return data?.length ?? 0;
+}
+
+/** Runs `fn` over `items` with at most `limit` in flight, preserving order. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+
+/** Day-by-day history of lead-generation runs (best effort — never fails the run). */
+async function logRun(row: { source: string; queries: string[]; sourced: number; saved: number; skipped_mock: number; outreach: number }) {
+  try {
+    const { error } = await getDb().from("leadgen_runs").insert({ ...row, trigger: "pipeline" });
+    if (error) console.error("[leadgen] run log failed:", error.message);
+  } catch (e) {
+    console.error("[leadgen] run log error:", e);
+  }
 }

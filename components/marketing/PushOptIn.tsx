@@ -6,7 +6,8 @@
 // is granted (never asks for a second permission before the first is settled),
 // and only once — a decline or a subscribe both set a "don't ask again" flag.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useHydrated } from "@/lib/hooks/useHydrated";
 import { kvlAnalytics } from "@/lib/tracking/sdk/client";
 
 const CONSENT_KEY = "kvl_consent";
@@ -20,22 +21,22 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 }
 
-export default function PushOptIn() {
-  const [visible, setVisible] = useState(false);
-  const [busy, setBusy] = useState(false);
+function shouldPrompt(): boolean {
+  if (!VAPID_PUBLIC_KEY) return false; // feature disabled until VAPID keys are configured
+  if (typeof Notification === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) return false;
+  if (Notification.permission !== "default") return false;
+  try {
+    return !localStorage.getItem(PROMPTED_KEY) && localStorage.getItem(CONSENT_KEY) === "granted";
+  } catch {
+    return false;
+  }
+}
 
-  useEffect(() => {
-    if (!VAPID_PUBLIC_KEY) return; // feature disabled until VAPID keys are configured
-    if (typeof Notification === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
-    if (Notification.permission !== "default") return;
-    try {
-      if (localStorage.getItem(PROMPTED_KEY)) return;
-      if (localStorage.getItem(CONSENT_KEY) !== "granted") return;
-    } catch {
-      return;
-    }
-    setVisible(true);
-  }, []);
+export default function PushOptIn() {
+  const hydrated = useHydrated();
+  const [dismissed, setDismissed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const visible = hydrated && !dismissed && shouldPrompt();
 
   function dismiss() {
     try {
@@ -43,7 +44,7 @@ export default function PushOptIn() {
     } catch {
       /* ignore */
     }
-    setVisible(false);
+    setDismissed(true);
   }
 
   async function enable() {

@@ -71,7 +71,7 @@ export const ROLE_MATRIX: RoleMatrix = {
 
   Manager: {
     dashboard: R,
-    leads: CRUD, customers: CRUD, deals: CRUD, pipeline: CRUD,
+    leads: RCU, /* delete: Admin only */ customers: CRUD, deals: CRUD, pipeline: CRUD,
     tasks: CRUD, calendar: CRUD, whatsapp: RCU, email: RCU,
     team: R, reports: R, finance: R, automation: RCU, ai: R,
     // Added Phase 18

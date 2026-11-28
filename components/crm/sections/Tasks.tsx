@@ -121,10 +121,19 @@ export default function Tasks() {
           ))}
         </div>
 
-        <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-violet-500/20" style={{ background: "rgba(109,40,217,0.1)" }}>
-          <Sparkles size={13} className="text-violet-400 flex-shrink-0" />
-          <p className="text-xs text-slate-300"><span className="text-violet-300 font-medium">AI Suggestion:</span> 3 high-priority tasks are due today. Start with &quot;Follow up with TechNova&quot; — it&apos;s linked to a $45K deal currently in Qualified stage.</p>
-        </div>
+        {(() => {
+          // Computed from the real task list; hidden when nothing is pending.
+          const urgent = taskList.filter((t) => t.priority === "high" && t.status !== "completed");
+          if (urgent.length === 0) return null;
+          return (
+            <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-violet-500/20" style={{ background: "rgba(109,40,217,0.1)" }}>
+              <Sparkles size={13} className="text-violet-400 flex-shrink-0" />
+              <p className="text-xs text-slate-300">
+                <span className="text-violet-300 font-medium">Focus:</span> {urgent.length} high-priority task{urgent.length === 1 ? "" : "s"} open. Start with &quot;{urgent[0].title}&quot;{urgent[0].due ? ` (due ${urgent[0].due})` : ""}.
+              </p>
+            </div>
+          );
+        })()}
 
         <div className="flex items-center gap-3">
           <div className="flex gap-1">
@@ -225,11 +234,11 @@ export default function Tasks() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-[11px] text-slate-500 mb-1 block">Assignee</label>
-              <input className={inputCls} placeholder="Sarah Chen" value={form.assignee} onChange={set("assignee")} />
+              <input className={inputCls} placeholder="Owner name" value={form.assignee} onChange={set("assignee")} />
             </div>
             <div>
               <label className="text-[11px] text-slate-500 mb-1 block">Company</label>
-              <input className={inputCls} placeholder="TechNova Inc" value={form.company} onChange={set("company")} />
+              <input className={inputCls} placeholder="Company name" value={form.company} onChange={set("company")} />
             </div>
           </div>
           <div className="flex gap-2 pt-2">

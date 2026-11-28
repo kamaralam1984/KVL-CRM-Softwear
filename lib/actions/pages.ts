@@ -4,7 +4,7 @@
 // see lib/db/schema.sql) and `funnels`/`funnel_steps`.
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { DEFAULT_SITE_ID } from "@/lib/sites/store";
 import type { PlacedBlock } from "@/lib/pages/blocks";
 
@@ -42,6 +42,7 @@ export async function getPages(siteId = DEFAULT_SITE_ID, accessToken?: string): 
 // Public — used by the rendered page route, no RBAC (same trust model as any
 // other public marketing page).
 export async function getPageBySlug(slug: string, siteId = DEFAULT_SITE_ID): Promise<PageRow | null> {
+  await requirePermission("funnels", "read");
   try {
     const db = getDb();
     const { data, error } = await db
@@ -150,6 +151,7 @@ export async function deletePage(id: number, accessToken?: string): Promise<{ ok
 // read-then-write increment — same documented residual-risk pattern as this
 // codebase's other counters (docs/ACQUISITION_ENGINE_ROADMAP.md §4c).
 export async function recordPageHit(slug: string, siteId = DEFAULT_SITE_ID): Promise<void> {
+  await requirePermission("funnels", "create");
   try {
     const db = getDb();
     const { data } = await db.from("landing_pages").select("hits").eq("site_id", siteId).eq("url_path", slug).maybeSingle();

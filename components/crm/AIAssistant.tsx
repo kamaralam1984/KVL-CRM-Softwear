@@ -3,6 +3,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, X, Send, Mic, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { authHeaders } from "@/lib/security/clientSession";
 
 const quickCommands = [
   "Show pending deals",
@@ -77,6 +78,8 @@ export default function AIAssistant({ open, onClose }: AIAssistantProps) {
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Message ids for this session; 0 is reserved for the welcome message.
+  const nextIdRef = useRef(1);
   const [rect, setRect] = useState<Rect | null>(null);
   const rectRef = useRef<Rect | null>(null);
 
@@ -140,18 +143,18 @@ export default function AIAssistant({ open, onClose }: AIAssistantProps) {
       .filter((m) => m.id !== 0)
       .map((m) => ({ role: m.role, content: m.content }));
 
-    const userMsg: Message = { id: Date.now(), role: "user", content: text, time: "now" };
+    const userMsg: Message = { id: nextIdRef.current++, role: "user", content: text, time: "now" };
     setMessages((p) => [...p, userMsg]);
     setInput("");
     setIsTyping(true);
 
-    const aiId = Date.now() + 1;
+    const aiId = nextIdRef.current++;
     setMessages((p) => [...p, { id: aiId, role: "assistant", content: "", time: "now" }]);
 
     try {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ message: text, history }),
       });
 
@@ -165,8 +168,9 @@ export default function AIAssistant({ open, onClose }: AIAssistantProps) {
         const { done, value } = await reader.read();
         if (done) break;
         full += decoder.decode(value, { stream: true });
+        const content = full;
         setMessages((p) =>
-          p.map((m) => (m.id === aiId ? { ...m, content: full } : m))
+          p.map((m) => (m.id === aiId ? { ...m, content } : m))
         );
       }
     } catch {

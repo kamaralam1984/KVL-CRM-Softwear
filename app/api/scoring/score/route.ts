@@ -3,18 +3,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { scoreLead, scoreLeads } from "@/lib/scoring";
 import type { ScoreInput } from "@/lib/scoring/types";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-function authorized(req: NextRequest): boolean {
-  const secret = process.env.LEADGEN_CRON_SECRET ?? process.env.CRON_SECRET;
-  if (!secret) return true;
-  return req.headers.get("authorization") === `Bearer ${secret}`;
+async function authorized(req: NextRequest): Promise<boolean> {
+  return (await guardApiRequest(req, { secrets: ["LEADGEN_CRON_SECRET", "CRON_SECRET"], resource: "leads", action: "update" })).ok;
 }
 
 export async function POST(req: NextRequest) {
-  if (!authorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!(await authorized(req))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   let body: unknown;
   try {
     body = await req.json();

@@ -7,26 +7,22 @@
 //
 // Returns the full OpportunityReport JSON.
 //
-// Optional shared-secret guard (only enforced if the env var is set):
+// Auth (lib/security/apiGuard.ts): a matching shared secret, or a signed-in user with permission:
 //   header:  Authorization: Bearer <LEADGEN_CRON_SECRET | CRON_SECRET>
 
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeOpportunity } from "@/lib/opportunity";
 import type { RawLead } from "@/lib/leadgen/types";
 import type { WebsiteAnalysis } from "@/lib/analyzer/types";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 // A report may trigger a full website scan (network fetches) — give it room.
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
-function checkAuth(req: NextRequest): NextResponse | null {
-  const secret = process.env.LEADGEN_CRON_SECRET ?? process.env.CRON_SECRET;
-  if (!secret) return null; // open in dev when unset
-  const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  return null;
+async function checkAuth(req: NextRequest): Promise<NextResponse | null> {
+  const g = await guardApiRequest(req, { secrets: ["LEADGEN_CRON_SECRET", "CRON_SECRET"], resource: "leads", action: "read" });
+  return g.ok ? null : g.response;
 }
 
 // Best-effort hostname extraction for building a minimal lead from a bare url.
@@ -44,7 +40,7 @@ function deriveDomain(url: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const unauthorized = checkAuth(req);
+  const unauthorized = await checkAuth(req);
   if (unauthorized) return unauthorized;
 
   let lead: RawLead | undefined;

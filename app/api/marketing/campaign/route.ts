@@ -4,28 +4,24 @@
 //   { "action": "launch", ...campaignFields }   → launch one campaign, returns CampaignResult
 //   { "action": "analytics", "campaigns": [...] } → roll CampaignResult[] into portfolio totals
 //
-// Optional shared-secret guard (only enforced if the env var is set):
+// Auth (lib/security/apiGuard.ts): a matching shared secret, or a signed-in user with permission:
 //   header:  Authorization: Bearer <MARKETING_CRON_SECRET | CRON_SECRET>
 
 import { NextRequest, NextResponse } from "next/server";
 import { launchCampaign, analyzeCampaigns } from "@/lib/marketing";
 import type { CampaignResult, LaunchCampaignInput } from "@/lib/marketing/types";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
-function checkAuth(req: NextRequest): NextResponse | null {
-  const secret = process.env.MARKETING_CRON_SECRET ?? process.env.CRON_SECRET;
-  if (!secret) return null; // open in dev when unset
-  const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  return null;
+async function checkAuth(req: NextRequest): Promise<NextResponse | null> {
+  const g = await guardApiRequest(req, { secrets: ["MARKETING_CRON_SECRET", "CRON_SECRET"], resource: "marketing", action: "create" });
+  return g.ok ? null : g.response;
 }
 
 export async function POST(req: NextRequest) {
-  const unauthorized = checkAuth(req);
+  const unauthorized = await checkAuth(req);
   if (unauthorized) return unauthorized;
 
   let body: Record<string, unknown> | undefined;

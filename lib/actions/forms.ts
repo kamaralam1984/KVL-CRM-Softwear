@@ -4,7 +4,7 @@
 
 import { headers } from "next/headers";
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { rateLimit } from "@/lib/security/rateLimit";
 import { DEFAULT_SITE_ID } from "@/lib/sites/store";
 import { computeScore, matchScoreBand, type FormField, type ScoreBand } from "@/lib/forms/fields";
@@ -72,6 +72,7 @@ export async function getForms(siteId = DEFAULT_SITE_ID, accessToken?: string): 
 // Public — used by the render route, no RBAC (same trust model as
 // lib/actions/pages.ts::getPageBySlug).
 export async function getFormBySlug(slug: string, siteId = DEFAULT_SITE_ID): Promise<FormRow | null> {
+  await requirePermission("marketing", "read");
   try {
     const db = getDb();
     const { data, error } = await db.from("forms").select("*").eq("site_id", siteId).eq("slug", slug).eq("published", true).maybeSingle();

@@ -3,10 +3,12 @@ import { getDb } from "@/lib/db";
 import { deals as seedDeals } from "@/lib/data";
 import { dispatchWebhookEvent } from "@/lib/webhooks/dispatch";
 import { runCustomGraphs } from "@/lib/automation/graph/dispatch";
+import { requirePermission } from "@/lib/security/requireAction";
 
 export type Deal = (typeof seedDeals)[number];
 
 export async function getDeals(): Promise<Deal[]> {
+  await requirePermission("deals", "read");
   const db = getDb();
   const { data, error } = await db
     .from("deals")
@@ -18,6 +20,7 @@ export async function getDeals(): Promise<Deal[]> {
 }
 
 export async function createDeal(deal: Omit<Deal, "id">): Promise<Deal> {
+  await requirePermission("deals", "create");
   const db = getDb();
   const { data, error } = await db
     .from("deals")
@@ -29,6 +32,7 @@ export async function createDeal(deal: Omit<Deal, "id">): Promise<Deal> {
 }
 
 export async function updateDeal(id: number, patch: Partial<Deal>): Promise<Deal> {
+  await requirePermission("deals", "update");
   const db = getDb();
   const { data, error } = await db
     .from("deals")
@@ -49,6 +53,7 @@ export async function updateDeal(id: number, patch: Partial<Deal>): Promise<Deal
 }
 
 export async function deleteDeal(id: number): Promise<void> {
+  await requirePermission("deals", "delete");
   const db = getDb();
   const { error } = await db.from("deals").delete().eq("id", id);
   if (error) throw new Error(error.message);

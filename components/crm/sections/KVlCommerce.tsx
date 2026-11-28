@@ -39,48 +39,11 @@ interface Customer {
 
 // ── Mock Data ────────────────────────────────────────────────────────────────
 
-const ORDERS: Order[] = [
-  { id: "#VC-1042", customer: "Sarah Mitchell",  email: "sarah@example.com",  items: [{ name: "Pro Wireless Headphones", qty: 1, price: 149 }, { name: "USB-C Cable 2m", qty: 2, price: 12 }],  amount: 173,  payment: "Visa ····4242", shipping: "FedEx",  status: "Delivered",   date: "Jun 2, 2026" },
-  { id: "#VC-1041", customer: "James Okafor",    email: "james@example.com",  items: [{ name: "Mechanical Keyboard RGB", qty: 1, price: 229 }],                                                  amount: 229,  payment: "PayPal",       shipping: "UPS",    status: "Shipped",     date: "Jun 2, 2026" },
-  { id: "#VC-1040", customer: "Priya Sharma",    email: "priya@example.com",  items: [{ name: "Maxness T-Shirt XL", qty: 3, price: 34 }, { name: "Maxness Cap", qty: 1, price: 22 }],              amount: 124,  payment: "Stripe",       shipping: "DHL",    status: "Processing",  date: "Jun 1, 2026" },
-  { id: "#VC-1039", customer: "Luca Rossi",      email: "luca@example.com",   items: [{ name: "AI Starter Course", qty: 1, price: 499 }],                                                        amount: 499,  payment: "Visa ····9812", shipping: "Digital", status: "Delivered",   date: "Jun 1, 2026" },
-  { id: "#VC-1038", customer: "Emma Johnson",    email: "emma@example.com",   items: [{ name: "Smart Watch Series 5", qty: 1, price: 389 }],                                                     amount: 389,  payment: "Mastercard",   shipping: "FedEx",  status: "Pending",     date: "May 31, 2026" },
-  { id: "#VC-1037", customer: "Carlos Mendez",   email: "carlos@example.com", items: [{ name: "Maxness Hoodie M", qty: 2, price: 59 }],                                                           amount: 118,  payment: "Apple Pay",    shipping: "USPS",   status: "Pending",     date: "May 31, 2026" },
-  { id: "#VC-1036", customer: "Aisha Williams",  email: "aisha@example.com",  items: [{ name: "Cloud Storage 1TB Plan", qty: 1, price: 99 }],                                                    amount: 99,   payment: "Stripe",       shipping: "Digital", status: "Delivered",   date: "May 30, 2026" },
-  { id: "#VC-1035", customer: "Noah Park",       email: "noah@example.com",   items: [{ name: "Gaming Mouse Pro", qty: 1, price: 79 }, { name: "Mouse Pad XL", qty: 1, price: 29 }],            amount: 108,  payment: "Visa ····3391", shipping: "UPS",    status: "Shipped",     date: "May 30, 2026" },
-  { id: "#VC-1034", customer: "Fatima Al-Hassan",email: "fatima@example.com", items: [{ name: "Pro Wireless Headphones", qty: 2, price: 149 }],                                                  amount: 298,  payment: "PayPal",       shipping: "FedEx",  status: "Refunded",    date: "May 29, 2026" },
-  { id: "#VC-1033", customer: "Björn Larsen",    email: "bjorn@example.com",  items: [{ name: "AI Starter Course", qty: 1, price: 499 }, { name: "AI Advanced Module", qty: 1, price: 299 }],   amount: 798,  payment: "Stripe",       shipping: "Digital", status: "Delivered",   date: "May 29, 2026" },
-  { id: "#VC-1032", customer: "Yuki Tanaka",     email: "yuki@example.com",   items: [{ name: "Mechanical Keyboard RGB", qty: 1, price: 229 }],                                                  amount: 229,  payment: "Visa ····7720", shipping: "DHL",    status: "Processing",  date: "May 28, 2026" },
-  { id: "#VC-1031", customer: "Marcus Chen",     email: "marcus@example.com", items: [{ name: "Smart Watch Series 5", qty: 1, price: 389 }, { name: "Watch Band Sport", qty: 2, price: 19 }],   amount: 427,  payment: "Mastercard",   shipping: "UPS",    status: "Processing",  date: "May 28, 2026" },
-];
+const ORDERS : Order[] = [];
 
-const PRODUCTS: Product[] = [
-  { id: "p1", name: "Pro Wireless Headphones", sku: "HDP-001",  price: 149, stock: 42,  reorder: 20, category: "Electronics", color: "#6366f1" },
-  { id: "p2", name: "Mechanical Keyboard RGB",  sku: "KBD-004",  price: 229, stock: 8,   reorder: 15, category: "Electronics", color: "#8b5cf6" },
-  { id: "p3", name: "Gaming Mouse Pro",         sku: "MOU-007",  price: 79,  stock: 31,  reorder: 10, category: "Electronics", color: "#ec4899" },
-  { id: "p4", name: "Smart Watch Series 5",     sku: "WCH-012",  price: 389, stock: 0,   reorder: 5,  category: "Electronics", color: "#f59e0b" },
-  { id: "p5", name: "Maxness T-Shirt XL",        sku: "TSH-XL-3", price: 34,  stock: 156, reorder: 30, category: "Clothing",    color: "#10b981" },
-  { id: "p6", name: "Maxness Hoodie M",          sku: "HOD-M-1",  price: 59,  stock: 7,   reorder: 15, category: "Clothing",    color: "#06b6d4" },
-  { id: "p7", name: "Maxness Cap",               sku: "CAP-001",  price: 22,  stock: 88,  reorder: 20, category: "Clothing",    color: "#84cc16" },
-  { id: "p8", name: "AI Starter Course",        sku: "CRS-AI-1", price: 499, stock: 999, reorder: 0,  category: "Software",    color: "#D4AF37" },
-  { id: "p9", name: "AI Advanced Module",       sku: "CRS-AI-2", price: 299, stock: 999, reorder: 0,  category: "Software",    color: "#f97316" },
-  { id: "p10",name: "Cloud Storage 1TB Plan",   sku: "SVC-CLD-1",price: 99,  stock: 999, reorder: 0,  category: "Services",    color: "#00A86B" },
-  { id: "p11",name: "USB-C Cable 2m",           sku: "CBL-UC-2",  price: 12,  stock: 3,   reorder: 50, category: "Electronics", color: "#ef4444" },
-  { id: "p12",name: "Mouse Pad XL",             sku: "PAD-XL-1",  price: 29,  stock: 24,  reorder: 10, category: "Electronics", color: "#a855f7" },
-];
+const PRODUCTS : Product[] = [];
 
-const CUSTOMERS: Customer[] = [
-  { id: "c1", name: "Björn Larsen",     email: "bjorn@example.com",    avatar: "BL", orders: 14, spent: 4892, lastOrder: "May 29", ltv: 7200,  segment: "VIP" },
-  { id: "c2", name: "Luca Rossi",       email: "luca@example.com",     avatar: "LR", orders: 11, spent: 3840, lastOrder: "Jun 1",  ltv: 5500,  segment: "VIP" },
-  { id: "c3", name: "Sarah Mitchell",   email: "sarah@example.com",    avatar: "SM", orders: 8,  spent: 1240, lastOrder: "Jun 2",  ltv: 2100,  segment: "Returning" },
-  { id: "c4", name: "Marcus Chen",      email: "marcus@example.com",   avatar: "MC", orders: 7,  spent: 1980, lastOrder: "May 28", ltv: 3000,  segment: "Returning" },
-  { id: "c5", name: "Aisha Williams",   email: "aisha@example.com",    avatar: "AW", orders: 5,  spent: 720,  lastOrder: "May 30", ltv: 1200,  segment: "Returning" },
-  { id: "c6", name: "Noah Park",        email: "noah@example.com",     avatar: "NP", orders: 3,  spent: 340,  lastOrder: "May 30", ltv: 600,   segment: "New" },
-  { id: "c7", name: "Priya Sharma",     email: "priya@example.com",    avatar: "PS", orders: 2,  spent: 248,  lastOrder: "Jun 1",  ltv: 400,   segment: "New" },
-  { id: "c8", name: "Carlos Mendez",    email: "carlos@example.com",   avatar: "CM", orders: 6,  spent: 890,  lastOrder: "May 31", ltv: 1400,  segment: "At Risk" },
-  { id: "c9", name: "Fatima Al-Hassan", email: "fatima@example.com",   avatar: "FA", orders: 4,  spent: 680,  lastOrder: "May 29", ltv: 1100,  segment: "At Risk" },
-  { id: "c10",name: "Yuki Tanaka",      email: "yuki@example.com",     avatar: "YT", orders: 1,  spent: 229,  lastOrder: "May 28", ltv: 300,   segment: "New" },
-];
+const CUSTOMERS : Customer[] = [];
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -798,27 +761,11 @@ function CustomersTab({ orders }: { orders: Order[] }) {
 
 // ── Tab: Analytics ────────────────────────────────────────────────────────────
 
-const CAT_REVENUE = [
-  { cat: "Software",    rev: 48200, color: GOLD },
-  { cat: "Electronics", rev: 37600, color: "#818cf8" },
-  { cat: "Services",    rev: 15400, color: EMERALD },
-  { cat: "Clothing",    rev: 11600, color: "#22d3ee" },
-];
+const CAT_REVENUE: Array<{ cat: string; rev: number; color: typeof GOLD }> = [];
 
-const TOP_PRODUCTS = [
-  { name: "AI Starter Course",        sales: 87 },
-  { name: "Pro Wireless Headphones",  sales: 64 },
-  { name: "Smart Watch Series 5",     sales: 51 },
-  { name: "Mechanical Keyboard RGB",  sales: 43 },
-  { name: "AI Advanced Module",       sales: 38 },
-];
+const TOP_PRODUCTS: Array<{ name: string; sales: number }> = [];
 
-const FUNNEL = [
-  { stage: "Visitors",   count: 12400 },
-  { stage: "Cart",       count: 3720  },
-  { stage: "Checkout",   count: 1580  },
-  { stage: "Purchased",  count: 892   },
-];
+const FUNNEL: Array<{ stage: string; count: number }> = [];
 
 function AnalyticsTab() {
   const maxCat = Math.max(...CAT_REVENUE.map(c => c.rev));

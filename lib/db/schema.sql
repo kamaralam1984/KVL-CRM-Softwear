@@ -1404,3 +1404,38 @@ create table if not exists wa_auto_rules (
 create index if not exists wa_auto_rules_active_idx on wa_auto_rules (active, priority);
 
 alter table conversations add column if not exists last_rule_reply_at timestamptz;
+
+-- ── Lead details from automatic/manual business search (additive) ──────────
+-- Keeps what the lead finder learns about a business so the team can act on it.
+alter table leads add column if not exists website  text default '';
+alter table leads add column if not exists address  text default '';
+alter table leads add column if not exists category text default '';
+alter table leads add column if not exists notes    text default '';
+-- Call tasks carry the call script / click-to-WhatsApp link for the caller.
+alter table tasks add column if not exists notes    text default '';
+
+-- ── Lead safety & history (additive) ──────────────────────────────────────
+-- Every deleted lead is archived first (full row + who + when), so nothing is lost.
+create table if not exists deleted_leads (
+  id         bigserial primary key,
+  lead_id    bigint,
+  data       jsonb not null,
+  deleted_by text default '',
+  deleted_at timestamptz default now()
+);
+create index if not exists deleted_leads_deleted_at_idx on deleted_leads (deleted_at desc);
+
+-- One row per lead-generation run (daily job or manual), for a day-by-day history.
+create table if not exists leadgen_runs (
+  id           bigserial primary key,
+  ran_at       timestamptz default now(),
+  trigger      text default '',
+  source       text default '',
+  queries      text[] default '{}',
+  sourced      int default 0,
+  saved        int default 0,
+  skipped_mock int default 0,
+  outreach     int default 0,
+  error        text default ''
+);
+create index if not exists leadgen_runs_ran_at_idx on leadgen_runs (ran_at desc);

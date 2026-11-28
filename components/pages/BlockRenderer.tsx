@@ -11,12 +11,21 @@ import { submitWebFormLead } from "@/lib/actions/webFormSubmissions";
 function FormBlockView({ data }: { data: Extract<PlacedBlock["data"], { kind: "form" }> }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
     const name = values["Full Name"] || values["Name"] || "";
     const email = values["Work Email"] || values["Email"] || "";
-    await submitWebFormLead({ name, email, company: values["Company"] ?? "" }).catch(() => {});
+    const phone = values["Phone"] || values["Phone Number"] || values["WhatsApp"] || "";
+    const res = await submitWebFormLead({ name, email, phone, company: values["Company"] ?? "" })
+      .catch(() => ({ ok: false as const, error: "Network error — please try again." }));
+    setBusy(false);
+    if (!res.ok) { setError(res.error); return; }
     setSent(true);
   };
 
@@ -37,8 +46,9 @@ function FormBlockView({ data }: { data: Extract<PlacedBlock["data"], { kind: "f
           style={{ borderColor: "rgba(0,0,0,0.15)" }}
         />
       ))}
-      <button type="submit" className="w-full h-10 rounded-xl font-black text-sm" style={{ background: "linear-gradient(135deg,#D4AF37,#F5C842)", color: "#000" }}>
-        {data.submitLabel}
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+      <button type="submit" disabled={busy} className="w-full h-10 rounded-xl font-black text-sm disabled:opacity-60" style={{ background: "linear-gradient(135deg,#D4AF37,#F5C842)", color: "#000" }}>
+        {busy ? "Sending…" : data.submitLabel}
       </button>
     </form>
   );

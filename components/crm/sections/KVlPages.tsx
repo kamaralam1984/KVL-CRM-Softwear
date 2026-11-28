@@ -28,13 +28,7 @@ const EMERALD = "#00A86B";
 
 // Demo fallback — shown only when there are zero real pages yet (same "real
 // when present, else the existing demo" convention as every other section).
-const demoPages = [
-  { id:1, name:"Lead Capture — Q4 Campaign", status:"Published", visits:2847, conversions:312, rate:"10.9%", template:"Lead Gen",  updated:"2h ago"  },
-  { id:2, name:"Product Demo Request",        status:"Published", visits:1203, conversions:189, rate:"15.7%", template:"Demo",     updated:"1d ago"  },
-  { id:3, name:"Free Trial Signup",           status:"Draft",     visits:0,    conversions:0,   rate:"—",    template:"Trial",    updated:"3d ago"  },
-  { id:4, name:"Webinar Registration",        status:"Published", visits:4120, conversions:520, rate:"12.6%", template:"Event",   updated:"5d ago"  },
-  { id:5, name:"Case Study Download",         status:"Paused",    visits:890,  conversions:67,  rate:"7.5%",  template:"Content", updated:"1w ago"  },
-];
+const demoPages: Array<{ id: number; name: string; status: string; visits: number; conversions: number; rate: string; template: string; updated: string }> = [];
 
 const templates = [
   { name:"Lead Generation",  desc:"Capture contact info with high-converting form", conversions:"12% avg", icon:"🎯" },

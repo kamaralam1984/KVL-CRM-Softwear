@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/security/rateLimit";
 import type { Action } from "@/lib/security/rbac";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -25,12 +26,8 @@ interface NormalizedAuditEntry {
 }
 
 /** Optional bearer guard — enforced only when SECURITY_AUDIT_SECRET is set. */
-function authorized(req: NextRequest): boolean {
-  const secret = process.env.SECURITY_AUDIT_SECRET;
-  if (!secret) return true; // no secret configured ⇒ open
-  const header = req.headers.get("authorization") ?? "";
-  const token = header.replace(/^Bearer\s+/i, "").trim();
-  return token.length > 0 && token === secret;
+async function authorized(req: NextRequest): Promise<boolean> {
+  return (await guardApiRequest(req, { secrets: ["SECURITY_AUDIT_SECRET"], resource: "developers", action: "read" })).ok;
 }
 
 function clientKey(req: NextRequest): string {
@@ -58,7 +55,7 @@ function normalize(body: unknown): NormalizedAuditEntry | null {
 
 export async function GET(req: NextRequest) {
   try {
-    if (!authorized(req)) {
+    if (!(await authorized(req))) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }
     return NextResponse.json({
@@ -79,7 +76,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    if (!authorized(req)) {
+    if (!(await authorized(req))) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }
 

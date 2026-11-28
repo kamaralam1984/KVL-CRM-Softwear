@@ -38,67 +38,19 @@ const badge = (color: string) => ({
 });
 
 // ─── mock data ───────────────────────────────────────────────────────────────
-const campaigns = [
-  { id: 1, name: "Summer Sale Blast",      type: "Email",    status: "Sent",      sent: 12400, openRate: 38.2, clickRate: 9.4,  revenue: 24800 },
-  { id: 2, name: "Re-engagement Flow",     type: "Email",    status: "Active",    sent: 3200,  openRate: 41.7, clickRate: 12.1, revenue: 9600  },
-  { id: 3, name: "Flash Deal – 24h",       type: "WhatsApp", status: "Scheduled", sent: 0,     openRate: 0,    clickRate: 0,    revenue: 0     },
-  { id: 4, name: "Product Launch Teaser",  type: "Email",    status: "Draft",     sent: 0,     openRate: 0,    clickRate: 0,    revenue: 0     },
-  { id: 5, name: "Cart Abandonment",       type: "Email",    status: "Active",    sent: 8900,  openRate: 45.3, clickRate: 18.7, revenue: 31200 },
-  { id: 6, name: "Weekend Promo",          type: "SMS",      status: "Sent",      sent: 5100,  openRate: 62.0, clickRate: 14.3, revenue: 15300 },
-];
+const campaigns: Array<{ id: number; name: string; type: string; status: string; sent: number; openRate: number; clickRate: number; revenue: number }> = [];
 
-const forms = [
-  { id: 1, name: "Lead Capture",    submissions: 1284, conversion: 34.2 },
-  { id: 2, name: "Contact Us",      submissions: 672,  conversion: 28.9 },
-  { id: 3, name: "Newsletter",      submissions: 4391, conversion: 61.4 },
-  { id: 4, name: "Demo Request",    submissions: 319,  conversion: 19.7 },
-];
+const forms: Array<{ id: number; name: string; submissions: number; conversion: number }> = [];
 
-const abTests = [
-  {
-    id: 1, name: "Subject Line Test – Summer Sale",
-    variantA: { label: "Save 40% Today!", openRate: 36.1 },
-    variantB: { label: "Limited Offer: 40% Off",  openRate: 41.8 },
-    winner: "B", status: "Running",
-  },
-  {
-    id: 2, name: "CTA Button Colour",
-    variantA: { label: "Green CTA", openRate: 28.4 },
-    variantB: { label: "Gold CTA",  openRate: 33.7 },
-    winner: "B", status: "Running",
-  },
-  {
-    id: 3, name: "Send Time Optimisation",
-    variantA: { label: "9 AM send",  openRate: 39.2 },
-    variantB: { label: "6 PM send",  openRate: 37.5 },
-    winner: "A", status: "Completed",
-  },
-];
+const abTests: Array<{ id: number; name: string; variantA: { label: string; openRate: number }; variantB: { label: string; openRate: number }; winner: string; status: string }> = [];
 
-const smsCampaigns = [
-  { id: 1, name: "Flash Sale Alert",     recipients: 4200, delivery: 97.3, response: 12.4 },
-  { id: 2, name: "Appointment Reminder", recipients: 1800, delivery: 99.1, response: 34.6 },
-  { id: 3, name: "Loyalty Points Update",recipients: 6700, delivery: 96.8, response: 8.9  },
-];
+const smsCampaigns: Array<{ id: number; name: string; recipients: number; delivery: number; response: number }> = [];
 
-const pushCampaigns = [
-  { id: 1, name: "New Product Drop",  recipients: 9400, delivery: 88.2, response: 6.7 },
-  { id: 2, name: "Price Drop Alert",  recipients: 3100, delivery: 91.5, response: 14.3 },
-];
+const pushCampaigns: Array<{ id: number; name: string; recipients: number; delivery: number; response: number }> = [];
 
-const channelRevenue = [
-  { channel: "Email",    revenue: 84600, color: GOLD     },
-  { channel: "WhatsApp", revenue: 52300, color: EMERALD  },
-  { channel: "SMS",      revenue: 31200, color: "#7C3AED" },
-  { channel: "Organic",  revenue: 68900, color: "#0EA5E9" },
-];
+const channelRevenue: Array<{ channel: string; revenue: number; color: typeof GOLD }> = [];
 
-const funnelSteps = [
-  { label: "Impressions", value: 248000, pct: 100 },
-  { label: "Clicks",      value: 31200,  pct: 12.6 },
-  { label: "Leads",       value: 6840,   pct: 2.8  },
-  { label: "Customers",   value: 1124,   pct: 0.45 },
-];
+const funnelSteps: Array<{ label: string; value: number; pct: number }> = [];
 
 const statusColor: Record<string, string> = {
   Draft: "#64748b", Scheduled: "#0EA5E9", Sent: EMERALD, Active: GOLD,

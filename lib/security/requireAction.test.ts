@@ -2,15 +2,11 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { assertCan, assertCanStrict } from "./requireAction";
 import { makeDemoToken } from "./demoToken";
 
-describe("assertCan — soft-mode rollout + demo tokens (Phase 18)", () => {
+describe("assertCan — direct server-side calls + demo tokens", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("allows (soft mode) when no token is supplied, and warns", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    return assertCan(undefined, "finance", "delete").then((allowed) => {
-      expect(allowed).toBe(true);
-      expect(warn).toHaveBeenCalled();
-    });
+  it("allows a token-less call made directly by server code (outside a server-action request)", async () => {
+    expect(await assertCan(undefined, "finance", "delete")).toBe(true);
   });
 
   it("grants a demo-mode token that matches the role matrix", async () => {

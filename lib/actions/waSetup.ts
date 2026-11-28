@@ -3,7 +3,7 @@
 // Credentials are high-sensitivity → assertCanStrict (a login token is required, no soft mode).
 
 import { getDb } from "@/lib/db";
-import { assertCanStrict } from "@/lib/security/requireAction";
+import { assertCanStrict, requirePermission } from "@/lib/security/requireAction";
 import { loadWaConfig, saveWaConfig, maskWaConfig, waEnv, type WaConfig } from "@/lib/whatsapp/config";
 import { whatsappProvider, waDigits, isCloudConfigured, isQrConfigured, type WhatsAppProvider } from "@/lib/messaging/whatsappProviders";
 import { sendWhatsApp } from "@/lib/messaging/send";
@@ -25,6 +25,7 @@ export interface WaStatus {
 }
 
 export async function getWaSetup(token?: string): Promise<{ config: WaConfig; effective: WhatsAppProvider; configured: boolean; envHints: Record<string, boolean> } | null> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await guard(token, "read"))) return null;
   const cfg = await loadWaConfig(true);
   const env = await waEnv();
@@ -37,6 +38,7 @@ export async function getWaSetup(token?: string): Promise<{ config: WaConfig; ef
 }
 
 export async function saveWaSetup(patch: Partial<WaConfig>, token?: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await guard(token, "update"))) return { ok: false, error: "Login with an admin account to change WhatsApp settings." };
   const ok = await saveWaConfig(patch);
   return ok ? { ok: true } : { ok: false, error: "Could not save (is the database configured?)." };
@@ -49,6 +51,7 @@ async function fetchJson(url: string, init?: RequestInit): Promise<{ ok: boolean
 
 /** Live check of whichever provider is active: validates credentials and returns number / quality / link state. */
 export async function testWaConnection(token?: string): Promise<WaStatus> {
+  await requirePermission("whatsapp", "create", token);
   const base: WaStatus = { ok: false, provider: "twilio", configured: false, source: "none", lines: [] };
   if (!(await guard(token, "read"))) return { ...base, error: "Forbidden" };
   const cfg = await loadWaConfig(true);
@@ -97,6 +100,7 @@ export async function testWaConnection(token?: string): Promise<WaStatus> {
 
 /** "Link with phone number": asks the QR service for an 8-character pairing code to type into WhatsApp. */
 export async function requestWaPairingCode(phone: string, token?: string): Promise<{ ok: boolean; code?: string; error?: string }> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await guard(token, "update"))) return { ok: false, error: "Forbidden" };
   const env = await waEnv();
   if (!isQrConfigured(env)) return { ok: false, error: "QR service not configured." };
@@ -107,6 +111,7 @@ export async function requestWaPairingCode(phone: string, token?: string): Promi
 }
 
 export async function logoutWaQr(token?: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await guard(token, "update"))) return { ok: false, error: "Forbidden" };
   const env = await waEnv();
   if (!isQrConfigured(env)) return { ok: false, error: "QR service not configured." };
@@ -118,6 +123,7 @@ export async function logoutWaQr(token?: string): Promise<{ ok: boolean; error?:
 
 /** Sends a real test message through the active provider (bypasses DNC — it's to yourself). */
 export async function sendWaTest(phone: string, text: string, token?: string): Promise<{ ok: boolean; detail: string }> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await guard(token, "update"))) return { ok: false, detail: "Forbidden" };
   const cfg = await loadWaConfig();
   const to = normalizeContactPhone(phone, cfg.limits.defaultCountryCode);
@@ -131,6 +137,7 @@ interface MetaTemplate { name: string; language: string; status: string; categor
 
 /** Pulls every template from the Meta WABA into message_templates (kind 'whatsapp'): body, language, approved flag. */
 export async function syncMetaTemplates(token?: string): Promise<{ ok: boolean; added: number; updated: number; approved: number; error?: string }> {
+  await requirePermission("whatsapp", "update", token);
   const fail = (error: string) => ({ ok: false, added: 0, updated: 0, approved: 0, error });
   if (!(await guard(token, "update"))) return fail("Forbidden");
   const env = await waEnv();
@@ -165,6 +172,7 @@ export interface MetaTemplateInput { name: string; category: "UTILITY" | "MARKET
 
 /** Creates a template on Meta (status PENDING until Meta approves — run "Sync templates" to refresh). */
 export async function submitMetaTemplate(p: MetaTemplateInput, token?: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await guard(token, "update"))) return { ok: false, error: "Forbidden" };
   const env = await waEnv();
   if (!env.WHATSAPP_CLOUD_TOKEN || !env.WHATSAPP_CLOUD_WABA_ID) return { ok: false, error: "Add the Access Token and WABA ID in WhatsApp Setup first." };

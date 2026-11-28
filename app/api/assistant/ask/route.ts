@@ -5,27 +5,23 @@
 // Returns:
 //   { "answer": string, "usedAi": boolean }
 //
-// Optional shared-secret guard (only enforced if the env var is set):
+// Auth (lib/security/apiGuard.ts): a matching shared secret, or a signed-in user with permission:
 //   header:  Authorization: Bearer <ASSISTANT_API_SECRET | CRON_SECRET>
 
 import { NextRequest, NextResponse } from "next/server";
 import { askAssistant, type AssistantContext } from "@/lib/assistant";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
-function checkAuth(req: NextRequest): NextResponse | null {
-  const secret = process.env.ASSISTANT_API_SECRET ?? process.env.CRON_SECRET;
-  if (!secret) return null; // open in dev when unset
-  const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  return null;
+async function checkAuth(req: NextRequest): Promise<NextResponse | null> {
+  const g = await guardApiRequest(req, { secrets: ["ASSISTANT_API_SECRET", "CRON_SECRET"], resource: "ai", action: "read" });
+  return g.ok ? null : g.response;
 }
 
 export async function POST(req: NextRequest) {
-  const unauthorized = checkAuth(req);
+  const unauthorized = await checkAuth(req);
   if (unauthorized) return unauthorized;
 
   let question: string | undefined;

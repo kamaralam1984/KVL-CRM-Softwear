@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SITE_CONTACT, COPYRIGHT } from "@/lib/siteContact";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — KVl CRM | How We Protect Your Data",
-  description: "Read the KVl CRM Privacy Policy. Learn how we collect, use, store, and protect your personal data. GDPR compliant. Last updated May 2025.",
-  keywords: "KVl CRM privacy policy, data protection, GDPR, personal data, CRM data security, privacy rights",
+  title: "Privacy Policy — Maxness | How We Protect Your Data",
+  description: "Read the Maxness Privacy Policy. Learn how we collect, use, store, and protect your personal data. GDPR compliant. Last updated May 2025.",
+  keywords: "Maxness privacy policy, data protection, GDPR, personal data, CRM data security, privacy rights",
 };
 
 export default function PrivacyPage() {
   return (
     <div className="min-h-screen bg-[#05080f] text-white">
       <nav className="border-b border-white/[0.06] px-6 py-4 flex items-center justify-between max-w-5xl mx-auto">
-        <Link href="/" className="text-sm font-bold bg-gradient-to-r from-blue-400 to-violet-400 bg-clip-text text-transparent">← KVl CRM</Link>
+        <Link href="/" className="text-sm font-bold bg-gradient-to-r from-blue-400 to-violet-400 bg-clip-text text-transparent">← Maxness</Link>
         <Link href="/contact" className="text-sm text-slate-400 hover:text-white transition-colors">Contact Us</Link>
       </nav>
 
@@ -26,8 +27,8 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-xl font-bold text-white mb-3">1. Introduction and Scope</h2>
-            <p>KVl CRM ("Company", "we", "us", or "our") is operated by FreedomWithAI and is committed to protecting the privacy and security of your personal data. This Privacy Policy explains how we collect, use, disclose, and safeguard information when you use our CRM platform, website, mobile application, and related services (collectively, the "Services").</p>
-            <p className="mt-3">This policy applies to all users of KVl CRM — including customers, trial users, visitors to our website at aicrmpro.com, and contacts imported by our customers. By using the Services, you agree to the collection and use of information in accordance with this policy.</p>
+            <p>Maxness (&quot;Company&quot;, &quot;we&quot;, &quot;us&quot;, or &quot;our&quot;) is operated by {SITE_CONTACT.company} and is committed to protecting the privacy and security of your personal data. This Privacy Policy explains how we collect, use, disclose, and safeguard information when you use our CRM platform, website, mobile application, and related services (collectively, the &quot;Services&quot;).</p>
+            <p className="mt-3">This policy applies to all users of Maxness — including customers, trial users, visitors to our website, and contacts imported by our customers. By using the Services, you agree to the collection and use of information in accordance with this policy.</p>
             <p className="mt-3">If you are located in the European Economic Area (EEA), the United Kingdom, or Switzerland, your personal data is processed in accordance with the General Data Protection Regulation (GDPR). If you are a California resident, please see our additional CCPA disclosures in Section 13.</p>
           </section>
 
@@ -38,14 +39,14 @@ export default function PrivacyPage() {
             <h3 className="text-base font-semibold text-slate-200 mb-2 mt-4">2.2 Information We Collect Automatically</h3>
             <p>When you use our Services, we automatically collect certain technical information including: IP address, browser type and version, operating system, device identifiers, pages visited, time spent on pages, links clicked, referring URLs, and session duration. This information is collected through cookies, web beacons, and similar tracking technologies as described in our Cookie Policy.</p>
             <h3 className="text-base font-semibold text-slate-200 mb-2 mt-4">2.3 Information from Third Parties</h3>
-            <p>We may receive information about you from third-party services you connect to KVl CRM, such as Google Workspace, Microsoft 365, Stripe for payment processing, and WhatsApp Business API. The information we receive depends on the permissions you grant when connecting these integrations.</p>
+            <p>We may receive information about you from third-party services you connect to Maxness, such as Google Workspace, Microsoft 365, Stripe for payment processing, and WhatsApp Business API. The information we receive depends on the permissions you grant when connecting these integrations.</p>
           </section>
 
           <section>
             <h2 className="text-xl font-bold text-white mb-3">3. How We Use Your Information</h2>
             <p>We use the information we collect for the following purposes:</p>
             <ul className="list-disc pl-5 space-y-2 mt-3">
-              <li><strong className="text-slate-200">To provide and improve the Services:</strong> Operating, maintaining, and enhancing KVl CRM features and performance.</li>
+              <li><strong className="text-slate-200">To provide and improve the Services:</strong> Operating, maintaining, and enhancing Maxness features and performance.</li>
               <li><strong className="text-slate-200">Account management:</strong> Creating and managing your account, processing payments, and sending transactional communications.</li>
               <li><strong className="text-slate-200">AI and machine learning:</strong> Training and improving our AI lead scoring, revenue forecasting, and churn detection models using aggregated and anonymized data.</li>
               <li><strong className="text-slate-200">Customer support:</strong> Responding to your questions, resolving disputes, and troubleshooting issues.</li>
@@ -72,7 +73,7 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-5 space-y-2 mt-3">
               <li><strong className="text-slate-200">Service providers:</strong> Trusted third-party vendors who assist in operating our Services (hosting providers, payment processors, analytics providers, customer support tools), all bound by data processing agreements.</li>
               <li><strong className="text-slate-200">Business transfers:</strong> In the event of a merger, acquisition, or sale of assets, your data may be transferred to the acquiring entity with appropriate notice.</li>
-              <li><strong className="text-slate-200">Legal requirements:</strong> When required by law, court order, or governmental authority, or when necessary to protect the rights, property, or safety of KVl CRM, its users, or the public.</li>
+              <li><strong className="text-slate-200">Legal requirements:</strong> When required by law, court order, or governmental authority, or when necessary to protect the rights, property, or safety of Maxness, its users, or the public.</li>
             </ul>
           </section>
 
@@ -92,12 +93,12 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-5 space-y-1 mt-3">
               <li><strong className="text-slate-200">Access:</strong> Request a copy of the personal data we hold about you.</li>
               <li><strong className="text-slate-200">Rectification:</strong> Correct inaccurate or incomplete data.</li>
-              <li><strong className="text-slate-200">Erasure:</strong> Request deletion of your personal data ("right to be forgotten").</li>
+              <li><strong className="text-slate-200">Erasure:</strong> Request deletion of your personal data (&quot;right to be forgotten&quot;).</li>
               <li><strong className="text-slate-200">Portability:</strong> Receive your data in a structured, machine-readable format.</li>
               <li><strong className="text-slate-200">Objection:</strong> Object to processing based on legitimate interests.</li>
               <li><strong className="text-slate-200">Restriction:</strong> Request restricted processing in certain circumstances.</li>
             </ul>
-            <p className="mt-3">To exercise any of these rights, contact us at <strong className="text-blue-400">privacy@aicrmpro.com</strong>. We will respond within 30 days.</p>
+            <p className="mt-3">To exercise any of these rights, contact us {SITE_CONTACT.email ? <>at <strong className="text-blue-400">{SITE_CONTACT.email}</strong></> : <>via our <Link href="/contact" className="text-blue-400 hover:underline">contact page</Link></>}. We will respond within 30 days.</p>
           </section>
 
           <section>
@@ -106,8 +107,8 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">10. Children's Privacy</h2>
-            <p>KVl CRM is not directed to individuals under the age of 16. We do not knowingly collect personal information from children. If you become aware that a child has provided us with personal information, please contact us immediately and we will take steps to delete such information.</p>
+            <h2 className="text-xl font-bold text-white mb-3">10. Children&apos;s Privacy</h2>
+            <p>Maxness is not directed to individuals under the age of 16. We do not knowingly collect personal information from children. If you become aware that a child has provided us with personal information, please contact us immediately and we will take steps to delete such information.</p>
           </section>
 
           <section>
@@ -124,10 +125,10 @@ export default function PrivacyPage() {
             <h2 className="text-xl font-bold text-white mb-3">13. Contact Us</h2>
             <p>For privacy-related questions, data requests, or to reach our Data Protection Officer:</p>
             <div className="mt-3 p-4 rounded-xl border border-white/[0.07] bg-white/[0.02]">
-              <p><strong className="text-slate-200">KVl CRM — Privacy Team</strong></p>
-              <p>Email: privacy@aicrmpro.com</p>
+              <p><strong className="text-slate-200">Maxness — Privacy Team</strong></p>
+              <p>{SITE_CONTACT.email ? `Email: ${SITE_CONTACT.email}` : <>Use our <Link href="/contact" className="text-blue-400 hover:underline">contact page</Link></>}</p>
               <p>Website: <Link href="/contact" className="text-blue-400 hover:underline">Contact Form</Link></p>
-              <p>Company: FreedomWithAI, Enterprise Suite</p>
+              <p>Company: {SITE_CONTACT.company}</p>
             </div>
           </section>
         </div>
@@ -139,7 +140,7 @@ export default function PrivacyPage() {
             <Link key={l} href={h} className="hover:text-white transition-colors">{l}</Link>
           ))}
         </div>
-        © 2025 KVl CRM · FreedomWithAI. All rights reserved.
+        {COPYRIGHT}
       </footer>
     </div>
   );

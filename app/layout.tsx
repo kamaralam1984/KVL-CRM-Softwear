@@ -75,7 +75,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(ORGANIZATION_JSON_LD) }}
         />
       </head>
-      <body className="h-full overflow-hidden"><ToastProvider>{children}</ToastProvider></body>
+      <body className="h-full overflow-hidden" suppressHydrationWarning /* browser extensions (e.g. Grammarly) add attributes here */><ToastProvider>{children}</ToastProvider></body>
     </html>
   );
 }

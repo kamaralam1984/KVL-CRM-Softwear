@@ -136,6 +136,7 @@ export default function Reputation() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [connected, setConnected] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [connectError, setConnectError] = useState("");
 
   useEffect(() => {
     const token = getAccessToken();
@@ -144,8 +145,11 @@ export default function Reputation() {
   }, []);
 
   const connectGoogle = async () => {
-    const res = await getGoogleBusinessConnectUrl(window.location.origin);
-    if (res.configured && res.url) window.location.href = res.url;
+    setConnectError("");
+    const res = await getGoogleBusinessConnectUrl(window.location.origin, getAccessToken());
+    if (res.error) { setConnectError(res.error); return; }
+    if (!res.configured || !res.url) { setConnectError("Google Business Profile isn't configured on this server yet."); return; }
+    window.location.assign(res.url);
   };
 
   const disconnectGoogle = async () => {
@@ -181,6 +185,7 @@ export default function Reputation() {
           </button>
         )}
       </div>
+      {connectError && <p role="alert" className="text-xs text-rose-400">{connectError}</p>}
 
       <div className="flex-1 overflow-y-auto p-5 space-y-4">
         <div className="grid grid-cols-3 gap-3">

@@ -7,6 +7,7 @@
 // other sites just don't have per-site settings UI yet.
 import { getDb } from "@/lib/db";
 import { DEFAULT_SITE_ID } from "@/lib/sites/store";
+import { requirePermission } from "@/lib/security/requireAction";
 
 // NOTE: "use server" files may only export async functions — this stays
 // module-private rather than exported (matches lib/intent/rules.ts's
@@ -37,6 +38,7 @@ export async function getAcquisitionSettings(): Promise<Record<string, string>> 
 }
 
 export async function updateAcquisitionSetting(key: string, value: string): Promise<void> {
+  await requirePermission("settings", "update");
   const db = getDb();
   const { error } = await db
     .from("acquisition_settings")

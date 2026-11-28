@@ -6,7 +6,7 @@
 // looks broken in demo mode or right after this migration runs.
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { getWhatsappConversations } from "./whatsapp";
 import { handleInboundReply, handleHumanReply } from "@/lib/followup/engine";
 import { sendWhatsApp, sendSms, sendInstagramDm, sendMessengerMessage, type SendResult } from "@/lib/messaging/send";
@@ -94,6 +94,7 @@ export async function ensureConversation(
   contactPhone: string,
   contactName: string,
 ): Promise<string | null> {
+  await requirePermission("whatsapp", "create");
   try {
     const db = getDb();
     const { data: existing } = await db
@@ -140,6 +141,7 @@ export async function recordInboundMessage(
   providerMessageId?: string,
   mediaUrl?: string,
 ): Promise<{ conversationId: string | null; leadId: number | null; /** true → this exact provider message was already recorded (webhook retry); callers must NOT process it again. */ duplicate?: boolean }> {
+  await requirePermission("whatsapp", "create");
   const conversationId = await ensureConversation(channel, fromPhone, fromPhone);
   if (!conversationId) return { conversationId: null, leadId: null };
 
@@ -198,6 +200,7 @@ export async function ensureWebchatConversation(
   visitorId: string,
   name: string,
 ): Promise<string | null> {
+  await requirePermission("whatsapp", "create");
   try {
     const db = getDb();
     const { data: existing } = await db
@@ -225,6 +228,7 @@ export async function ensureWebchatConversation(
 // Visitor → agent. Records the message and bumps unread_count (same
 // non-atomic-increment caveat as recordInboundMessage above).
 export async function postWebchatVisitorMessage(conversationId: string, body: string): Promise<void> {
+  await requirePermission("whatsapp", "create");
   try {
     const db = getDb();
     await db.from("messages").insert({ conversation_id: conversationId, direction: "inbound", body });
@@ -255,6 +259,7 @@ export async function verifyWebchatConversationOwnership(
   siteId: string,
   visitorId: string,
 ): Promise<boolean> {
+  await requirePermission("whatsapp", "read");
   try {
     const db = getDb();
     const { data } = await db
@@ -277,6 +282,7 @@ export async function verifyWebchatConversationOwnership(
 // polling is the same honest choice already made for the Acquisition
 // dashboard's Live Activity tab (docs/ACQUISITION_ENGINE_ROADMAP.md §17.6a).
 export async function getWebchatMessagesSince(conversationId: string, sinceIso: string): Promise<Message[]> {
+  await requirePermission("whatsapp", "read");
   try {
     const db = getDb();
     const { data, error } = await db

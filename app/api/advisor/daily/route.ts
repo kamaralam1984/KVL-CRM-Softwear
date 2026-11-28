@@ -11,14 +11,13 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { generateDailyBriefing } from "@/lib/advisor";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
-function authorized(req: NextRequest): boolean {
-  const secret = process.env.LEADGEN_CRON_SECRET ?? process.env.CRON_SECRET;
-  if (!secret) return true;
-  return req.headers.get("authorization") === `Bearer ${secret}`;
+async function authorized(req: NextRequest): Promise<boolean> {
+  return (await guardApiRequest(req, { secrets: ["LEADGEN_CRON_SECRET", "CRON_SECRET"] })).ok;
 }
 
 async function resolveDate(req: NextRequest): Promise<string> {
@@ -34,7 +33,7 @@ async function resolveDate(req: NextRequest): Promise<string> {
 }
 
 async function handle(req: NextRequest) {
-  if (!authorized(req)) {
+  if (!(await authorized(req))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   try {

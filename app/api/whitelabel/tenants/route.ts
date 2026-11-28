@@ -8,15 +8,13 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import type { Tenant } from "@/lib/whitelabel/types";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const dynamic = "force-dynamic";
 
 /** Optional bearer guard — only enforced when a secret is configured. */
-function authorized(req: NextRequest): boolean {
-  const secret = process.env.WHITELABEL_API_SECRET;
-  if (!secret) return true;
-  const header = req.headers.get("authorization") || "";
-  return header === `Bearer ${secret}`;
+async function authorized(req: NextRequest): Promise<boolean> {
+  return (await guardApiRequest(req, { secrets: ["WHITELABEL_API_SECRET"], resource: "whitelabel", action: "update" })).ok;
 }
 
 function slugify(input: string): string {
@@ -78,7 +76,7 @@ function normalizeTenant(raw: unknown): Tenant | null {
 }
 
 export async function GET(req: NextRequest) {
-  if (!authorized(req)) {
+  if (!(await authorized(req))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   return NextResponse.json({
@@ -90,7 +88,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!authorized(req)) {
+  if (!(await authorized(req))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

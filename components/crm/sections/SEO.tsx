@@ -18,37 +18,13 @@ const SURFACE = "var(--surface, #0d1424)";
 const BORDER  = "var(--border-col, rgba(255,255,255,0.07))";
 
 /* ── Mock Data ───────────────────────────────────────── */
-const TOP_KEYWORDS = [
-  { keyword: "CRM software",          position: 4,  volume: 18200, change: +2  },
-  { keyword: "sales automation tool", position: 7,  volume: 9400,  change: +5  },
-  { keyword: "lead management",       position: 12, volume: 6700,  change: -1  },
-  { keyword: "pipeline tracking",     position: 19, volume: 3200,  change: +3  },
-  { keyword: "customer database",     position: 28, volume: 2100,  change: -4  },
-];
+const TOP_KEYWORDS: Array<{ keyword: string; position: number; volume: number; change: number }> = [];
 
-const ALL_KEYWORDS = [
-  { keyword: "CRM software",          position: 4,  volume: 18200, change: +2,  difficulty: 72, status: "Ranking"   },
-  { keyword: "sales automation tool", position: 7,  volume: 9400,  change: +5,  difficulty: 58, status: "Ranking"   },
-  { keyword: "lead management",       position: 12, volume: 6700,  change: -1,  difficulty: 65, status: "Ranking"   },
-  { keyword: "pipeline tracking",     position: 19, volume: 3200,  change: +3,  difficulty: 44, status: "Improving" },
-  { keyword: "customer database",     position: 28, volume: 2100,  change: -4,  difficulty: 51, status: "Declining" },
-  { keyword: "email marketing crm",   position: 35, volume: 4500,  change: 0,   difficulty: 68, status: "Stable"    },
-  { keyword: "sales pipeline tool",   position: 42, volume: 1800,  change: +8,  difficulty: 39, status: "Improving" },
-  { keyword: "contact management",    position: 56, volume: 5100,  change: -2,  difficulty: 60, status: "Declining" },
-];
+const ALL_KEYWORDS: Array<{ keyword: string; position: number; volume: number; change: number; difficulty: number; status: string }> = [];
 
-const COMPETITORS = [
-  { domain: "hubspot.com",    da: 92, topKeywords: 48200, overlap: 34 },
-  { domain: "salesforce.com", da: 96, topKeywords: 72400, overlap: 28 },
-  { domain: "pipedrive.com",  da: 81, topKeywords: 19700, overlap: 42 },
-];
+const COMPETITORS: Array<{ domain: string; da: number; topKeywords: number; overlap: number }> = [];
 
-const COMPARISON_ROWS = [
-  { feature: "Domain Authority", you: 58, c1: 92,   c2: 96  },
-  { feature: "Backlinks",        you: 12400, c1: 284000, c2: 510000 },
-  { feature: "Organic Keywords", you: 2840, c1: 48200,  c2: 72400 },
-  { feature: "Monthly Traffic",  you: 38200, c1: 1200000, c2: 3400000 },
-];
+const COMPARISON_ROWS: Array<{ feature: string; you: number; c1: number; c2: number }> = [];
 
 /* ── Helpers ─────────────────────────────────────────── */
 function positionColor(pos: number) {

@@ -37,47 +37,13 @@ const CHANNELS: Channel[] = [
   { id: "engineering", name: "engineering",             description: "Engineering updates and technical discussions." },
 ];
 
-const DM_USERS: DMUser[] = [
-  { id: "marcus",  name: "Marcus Rivera",  avatar: "MR", status: "online",  unread: 2 },
-  { id: "priya",   name: "Priya Kapoor",   avatar: "PK", status: "online"              },
-  { id: "sarah",   name: "Sarah Chen",     avatar: "SC", status: "away"                },
-  { id: "jake",    name: "Jake Williams",  avatar: "JW", status: "offline"             },
-];
+const DM_USERS : DMUser[] = [];
 
-const TEAM_MEMBERS: TeamMember[] = [
-  { id: "alex",   name: "Alex Morgan",   avatar: "AM", role: "Sales Lead"      },
-  { id: "marcus", name: "Marcus Rivera", avatar: "MR", role: "Account Exec"    },
-  { id: "priya",  name: "Priya Kapoor",  avatar: "PK", role: "Sales Strategist"},
-  { id: "sarah",  name: "Sarah Chen",    avatar: "SC", role: "Marketing Lead"  },
-  { id: "jake",   name: "Jake Williams", avatar: "JW", role: "SDR"             },
-];
+const TEAM_MEMBERS : TeamMember[] = [];
 
-const MESSAGES: Message[] = [
-  { id: "1",  userId: "alex",   time: "9:02 AM",  text: "Morning team! Heads up — I have back-to-back demos until noon, ping me after." },
-  { id: "2",  userId: "marcus", time: "9:05 AM",  text: "Hey team, just closed the TechFlow deal! $48K ARR 🎉", reactions: [{ emoji: "🎉", count: 4, users: ["priya","sarah","jake","alex"] }, { emoji: "🔥", count: 3, users: ["priya","jake","alex"] }] },
-  { id: "3",  userId: "priya",  time: "9:06 AM",  text: "Amazing!! That's our biggest deal this quarter 🙌" },
-  { id: "4",  userId: "sarah",  time: "9:06 AM",  text: "YES! @marcus you absolute legend 🏆", reactions: [{ emoji: "😂", count: 2, users: ["marcus","jake"] }] },
-  { id: "5",  userId: "jake",   time: "9:07 AM",  text: "@marcus the demo went really well, they loved the WhatsApp CRM feature" },
-  { id: "6",  userId: "marcus", time: "9:08 AM",  text: "Thanks everyone! @priya great work on the follow-up emails, those definitely helped close it." },
-  { id: "7",  userId: "priya",  time: "9:09 AM",  text: "Happy to help! I spent a lot of time personalizing those sequences 😄" },
-  { id: "8",  userId: "alex",   time: "9:15 AM",  text: "Q3 target: $320K — we're at $298K, just $22K to go! 💪", reactions: [{ emoji: "💪", count: 3, users: ["marcus","priya","sarah"] }], isPinned: true },
-  { id: "9",  userId: "sarah",  time: "9:18 AM",  text: "So close! We can absolutely hit that before EOQ." },
-  { id: "10", userId: "jake",   time: "9:22 AM",  text: "Who has bandwidth to take the new CloudScale lead? They want a demo this week" },
-  { id: "11", userId: "marcus", time: "9:24 AM",  text: "I can take it — @sarah can you send me the deck? The updated one with the new pricing slides." },
-  { id: "12", userId: "sarah",  time: "9:25 AM",  text: "On it! Sending over now. Also including the case study doc — they'll love the Fintech vertical examples.", isPinned: true },
-  { id: "13", userId: "priya",  time: "9:30 AM",  text: "I'd suggest leading with the ROI calculator on slide 4, that always lands well in demos." },
-  { id: "14", userId: "jake",   time: "9:31 AM",  text: "Good call @priya. Marcus, want to do a quick 15-min prep call before the demo?" },
-  { id: "15", userId: "marcus", time: "9:33 AM",  text: "Absolutely, let's do tomorrow 10 AM. I'll send a calendar invite." },
-  { id: "16", userId: "alex",   time: "9:40 AM",  text: "Love the energy this morning 🙏 Let's keep it going. Friday goal: first contact with at least 3 new enterprise leads each." },
-  { id: "17", userId: "priya",  time: "9:41 AM",  text: "Challenge accepted! I already have 2 warm leads from LinkedIn I haven't touched yet." },
-  { id: "18", userId: "sarah",  time: "9:42 AM",  text: "Same, I have a referral from the TechFlow AE — could be a nice expansion play too 👀" },
-];
+const MESSAGES : Message[] = [];
 
-const SHARED_FILES = [
-  { name: "Q3_Sales_Deck_v4.pptx", size: "3.2 MB", icon: FileText, time: "Today" },
-  { name: "CloudScale_CaseStudy.pdf", size: "1.1 MB", icon: File,     time: "Today" },
-  { name: "ROI_Calculator.xlsx",     size: "840 KB", icon: FileCode,  time: "Yesterday" },
-];
+const SHARED_FILES: Array<{ name: string; size: string; icon: typeof FileText; time: string }> = [];
 
 const USER_AVATARS: Record<string, { initials: string; color: string }> = {
   alex:   { initials: "AM", color: "#6366f1" },
@@ -374,7 +340,7 @@ export default function KVlChat() {
         >
           <div>
             <p className="text-sm font-bold" style={{ color: "#e2e8f0" }}>Maxness</p>
-            <p className="text-xs" style={{ color: "#D4AF37" }}>FreedomWithAI</p>
+            <p className="text-xs" style={{ color: "#D4AF37" }}>KVL Business Solutions</p>
           </div>
           <div className="flex items-center gap-1.5">
             <Bell size={14} style={{ color: "#4b5563" }} />

@@ -101,12 +101,7 @@ export interface ManagedUser {
 
 const USERS_KEY = "crm_managed_users";
 
-const DEFAULT_USERS: ManagedUser[] = [
-  { id: "sa", name: "Super Admin", email: "kamaralam137@gmail.com", role: "Super Admin", avatar: "SA", password: "K12345678", status: "active", createdAt: "2025-01-01", lastLogin: "Today",        planId: "enterprise" },
-  { id: "1",  name: "Animesh",     email: "kamaralamjdu@gmail.com", role: "Admin",       avatar: "AN", password: "demo123",  status: "active", createdAt: "2025-01-01", lastLogin: "Today",        planId: "enterprise" },
-  { id: "2",  name: "Sarah Chen",  email: "sarah@aicrmpro.com",        role: "Senior AE",   avatar: "SC", password: "demo123",  status: "active", createdAt: "2025-02-10", lastLogin: "Yesterday",    planId: "growth" },
-  { id: "3",  name: "Demo User",   email: "demo@crm.com",              role: "Viewer",      avatar: "DU", password: "demo",     status: "active", createdAt: "2025-03-15", lastLogin: "3 days ago",   planId: "starter" },
-];
+const DEFAULT_USERS: ManagedUser[] = [];
 
 export function loadUsers(): ManagedUser[] {
   if (typeof window === "undefined") return DEFAULT_USERS;
@@ -180,23 +175,8 @@ export interface ActivityEntry {
 
 const LOG_KEY = "crm_activity_log";
 
-const DEMO_LOGS: ActivityEntry[] = [
-  { id:"l1",  userName:"Animesh",    userRole:"Admin",     action:"Logged in",          section:"Auth",     detail:"Successful login",           timestamp:"2025-05-25 09:12", type:"login"  },
-  { id:"l2",  userName:"Sarah Chen", userRole:"Senior AE", action:"Created lead",       section:"Leads",    detail:"Added: HealthTech AI",        timestamp:"2025-05-25 09:18", type:"create" },
-  { id:"l3",  userName:"Animesh",    userRole:"Admin",     action:"Changed mode",       section:"Admin",    detail:"Switched to SaaS mode",       timestamp:"2025-05-25 09:25", type:"system" },
-  { id:"l4",  userName:"Demo User",  userRole:"Viewer",    action:"Viewed dashboard",   section:"Dashboard",detail:"Dashboard viewed",            timestamp:"2025-05-25 09:30", type:"view"   },
-  { id:"l5",  userName:"Sarah Chen", userRole:"Senior AE", action:"Updated deal",       section:"Deals",    detail:"SkyNet Robotics → Closing",   timestamp:"2025-05-25 09:45", type:"update" },
-  { id:"l6",  userName:"Animesh",    userRole:"Admin",     action:"Created user",       section:"Admin",    detail:"Added: demo@crm.com",         timestamp:"2025-05-25 10:02", type:"create" },
-  { id:"l7",  userName:"Sarah Chen", userRole:"Senior AE", action:"Sent campaign",      section:"Email",    detail:"Q2 Newsletter — 245 sent",    timestamp:"2025-05-25 10:15", type:"create" },
-  { id:"l8",  userName:"Demo User",  userRole:"Viewer",    action:"Exported report",    section:"Reports",  detail:"Monthly revenue CSV",         timestamp:"2025-05-25 10:30", type:"export" },
-  { id:"l9",  userName:"Animesh",    userRole:"Admin",     action:"Feature toggled",    section:"Admin",    detail:"Finance module enabled",      timestamp:"2025-05-25 10:45", type:"system" },
-  { id:"l10", userName:"Sarah Chen", userRole:"Senior AE", action:"Deleted lead",       section:"Leads",    detail:"Removed: SpamCo Ltd",         timestamp:"2025-05-25 11:00", type:"delete" },
-  { id:"l11", userName:"Animesh",    userRole:"Admin",     action:"Role changed",       section:"Admin",    detail:"demo@crm.com → Sales Rep",    timestamp:"2025-05-25 11:15", type:"update" },
-  { id:"l12", userName:"Demo User",  userRole:"Sales Rep", action:"Created task",       section:"Tasks",    detail:"Follow up: RetailPro",        timestamp:"2025-05-25 11:20", type:"create" },
-  { id:"l13", userName:"Sarah Chen", userRole:"Senior AE", action:"Logged out",         section:"Auth",     detail:"Session ended",               timestamp:"2025-05-25 12:00", type:"logout" },
-  { id:"l14", userName:"Animesh",    userRole:"Admin",     action:"Password changed",   section:"Admin",    detail:"User: sarah@aicrmpro.com",    timestamp:"2025-05-25 12:30", type:"system" },
-  { id:"l15", userName:"Sarah Chen", userRole:"Senior AE", action:"Logged in",          section:"Auth",     detail:"Successful login",            timestamp:"2025-05-25 13:05", type:"login"  },
-];
+// Starts empty: the log only shows actions that really happened in this browser.
+const DEMO_LOGS: ActivityEntry[] = [];
 
 export function loadLogs(): ActivityEntry[] {
   if (typeof window === "undefined") return DEMO_LOGS;

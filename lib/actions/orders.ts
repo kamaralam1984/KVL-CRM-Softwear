@@ -3,7 +3,7 @@
 
 import { endFollowUpByContact } from "@/lib/followup/engine";
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { DEFAULT_SITE_ID } from "@/lib/sites/store";
 import { createRazorpayOrder } from "@/lib/payments/razorpay";
 import { attributeOrderToAffiliate } from "@/lib/affiliates/attribution";
@@ -105,6 +105,7 @@ export async function updateOrderStatus(id: string, status: OrderStatus, accessT
 // Called by the Razorpay webhook (server-side only, no accessToken — the
 // webhook's own signature verification is the auth for this write).
 export async function markOrderPaidByProviderRef(providerRef: string): Promise<void> {
+  await requirePermission("commerce", "update");
   try {
     const db = getDb();
     const { data, error } = await db.from("orders").update({ payment_status: "paid" }).eq("payment_provider_ref", providerRef).select().maybeSingle();

@@ -2,14 +2,14 @@
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Users, Briefcase, CheckSquare, Calendar,
-  GitBranch, MessageCircle, Mail, UserCheck, BarChart3,
+  GitBranch, MessageCircle, Mail, UserCheck, BarChart3, ChevronDown,
   Wallet, Zap, Brain, Settings, ChevronLeft, ChevronRight,
-  TrendingUp, Sparkles, LogOut, Bell, Shield, Lock, Crown, Megaphone, Search, Share2, MessageSquare, MessagesSquare, Inbox, Headphones, ShoppingBag, Layout, Target, Gauge, Bot, FileText, Radar, Star,
+  LogOut, MapPin, Shield, Lock, Crown, Megaphone, Search, Share2, MessagesSquare, Headphones, ShoppingBag, Layout, Target, Gauge, Bot, FileText, Radar, Star,
   GraduationCap, Users2, Webhook, ClipboardList, Video,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import type { PlanFeatureMap, FeatureKey } from "@/lib/superAdmin";
-import { loadWhiteLabel, type WhiteLabelConfig, DEFAULT_WHITE_LABEL } from "@/lib/superAdmin";
+import { loadWhiteLabel, type WhiteLabelConfig } from "@/lib/superAdmin";
 import { can, RESOURCES } from "@/lib/security/rbac";
 
 // "settings" is intentionally excluded from the RBAC set here — it's a personal
@@ -27,66 +27,95 @@ import { cn } from "@/lib/utils";
 import { getUnreadTotal } from "@/lib/actions/comms";
 import { getAccessToken } from "@/lib/security/clientSession";
 
-const menuSections = [
+// Grouped by workflow: find leads → sell → talk to customers → market → run the business.
+type NavItem = { id: string; label: string; icon: typeof LayoutDashboard };
+type NavGroup = { label: string; items: NavItem[] };
+
+const menuSections: NavGroup[] = [
   {
-    label: "Main",
+    label: "Overview",
     items: [
-      { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-      { id: "leads", label: "Leads", icon: Users, badge: 12 },
-      { id: "customers", label: "Customers", icon: UserCheck },
-      { id: "deals", label: "Deals", icon: Briefcase },
-      { id: "tasks", label: "Tasks", icon: CheckSquare, badge: 5 },
-      { id: "calendar", label: "Calendar", icon: Calendar },
+      { id: "dashboard", label: "Dashboard",      icon: LayoutDashboard },
+      { id: "ai",        label: "Smart Insights", icon: Brain },
+      { id: "reports",   label: "Reports",        icon: BarChart3 },
+    ],
+  },
+  {
+    label: "Lead Generation",
+    items: [
+      { id: "bizsearch",   label: "Business Search",      icon: MapPin },
+      { id: "opportunity", label: "Lead Finder",          icon: Target },
+      { id: "acquisition", label: "Visitor Intelligence", icon: Radar },
+      { id: "analyzer",    label: "Site Analyzer",        icon: Gauge },
+      { id: "forms",       label: "Forms & Quizzes",      icon: ClipboardList },
+      { id: "velorapages", label: "Landing Pages",        icon: Layout },
+      { id: "webinars",    label: "Webinars",             icon: Video },
     ],
   },
   {
     label: "Sales",
     items: [
-      { id: "opportunity", label: "Lead Finder",    icon: Target },
-      { id: "analyzer",    label: "Site Analyzer",  icon: Gauge },
+      { id: "leads",          label: "Leads",           icon: Users },
+      { id: "pipeline",       label: "Sales Pipeline",  icon: GitBranch },
+      { id: "deals",          label: "Deals",           icon: Briefcase },
+      { id: "customers",      label: "Customers",       icon: UserCheck },
+      { id: "proposals",      label: "Proposals",       icon: FileText },
       { id: "salesassistant", label: "Sales Assistant", icon: Bot },
-      { id: "proposals",   label: "Proposals",      icon: FileText },
-      { id: "acquisition", label: "Visitor Intelligence", icon: Radar },
-      { id: "pipeline",  label: "Sales Pipeline", icon: GitBranch },
-      { id: "whatsapp",  label: "WhatsApp CRM",   icon: MessageCircle },
-      { id: "email",     label: "Email Marketing", icon: Mail },
-      { id: "marketing", label: "Marketing Hub",   icon: Megaphone },
     ],
   },
   {
-    label: "Insights",
+    label: "Conversations",
     items: [
-      { id: "team", label: "Team", icon: Users },
-      { id: "reports", label: "Reports", icon: BarChart3 },
-      { id: "finance", label: "Finance", icon: Wallet },
+      { id: "comms",      label: "Comms Hub",       icon: MessagesSquare },
+      { id: "whatsapp",   label: "WhatsApp CRM",    icon: MessageCircle },
+      { id: "email",      label: "Email Marketing", icon: Mail },
+      { id: "helpdesk",   label: "Helpdesk",        icon: Headphones },
+    ],
+  },
+  {
+    label: "Marketing",
+    items: [
+      { id: "marketing",  label: "Marketing Hub", icon: Megaphone },
+      { id: "social",     label: "Social Media",  icon: Share2 },
+      { id: "seo",        label: "SEO Suite",     icon: Search },
+      { id: "reputation", label: "Reputation",    icon: Star },
+      { id: "affiliates", label: "Affiliates",    icon: Users2 },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      { id: "tasks",      label: "Tasks",      icon: CheckSquare },
+      { id: "calendar",   label: "Calendar",   icon: Calendar },
       { id: "automation", label: "Automation", icon: Zap },
-      { id: "ai",     label: "Smart Insights", icon: Brain  },
-      { id: "seo",    label: "SEO Suite",      icon: Search },
-      { id: "social", label: "Social Media",   icon: Share2 },
-      { id: "reputation", label: "Reputation", icon: Star },
+      { id: "team",       label: "Team",       icon: Users },
+      { id: "finance",    label: "Finance",    icon: Wallet },
+      { id: "commerce",   label: "Commerce",   icon: ShoppingBag },
+      { id: "membership", label: "Membership", icon: GraduationCap },
     ],
   },
   {
-    label: "System",
+    label: "Workspace",
     items: [
-      { id: "comms",      label: "Comms Hub",    icon: MessagesSquare },
-      { id: "velorachat", label: "Maxness Chat", icon: MessageSquare },
-      { id: "veloramail", label: "Maxness Mail", icon: Inbox },
-      { id: "helpdesk",    label: "Helpdesk",     icon: Headphones },
-      { id: "commerce",    label: "Commerce",     icon: ShoppingBag },
-      { id: "membership",  label: "Membership",   icon: GraduationCap },
-      { id: "affiliates",  label: "Affiliates",   icon: Users2 },
-      { id: "velorapages", label: "Maxness Pages", icon: Layout },
-      { id: "forms",       label: "Forms & Quizzes", icon: ClipboardList },
-      { id: "webinars",    label: "Webinars", icon: Video },
-      { id: "developers",  label: "Developers",   icon: Webhook },
-      { id: "settings",    label: "Settings",     icon: Settings },
+      { id: "developers", label: "Developers", icon: Webhook },
+      { id: "settings",   label: "Settings",   icon: Settings },
     ],
   },
 ];
 
-const adminSection      = { id: "admin",      label: "Admin Panel",       icon: Shield };
-const superAdminSection = { id: "superadmin", label: "Super Admin",        icon: Crown  };
+const NAV_COLLAPSED_KEY = "kvl_nav_collapsed_groups";
+function loadCollapsedGroups(): string[] {
+  try {
+    const raw = localStorage.getItem(NAV_COLLAPSED_KEY);
+    const v: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+const adminSection: NavItem      = { id: "admin",      label: "Admin Panel", icon: Shield };
+const superAdminSection: NavItem = { id: "superadmin", label: "Super Admin", icon: Crown  };
 
 interface AuthUser { id: string; name: string; email: string; role: string; avatar: string }
 
@@ -105,7 +134,19 @@ interface SidebarProps {
 export default function Sidebar({ activeSection, onSectionChange, collapsed, onToggleCollapse, user, onLogout, effectiveFeatures, mobile }: SidebarProps) {
   const isSuperAdmin = user?.role === "Super Admin";
   const isAdmin      = user?.role === "Admin" || isSuperAdmin;
-  const [wl, setWl]  = useState<WhiteLabelConfig>(DEFAULT_WHITE_LABEL);
+  const [wl, setWl]  = useState<WhiteLabelConfig>(loadWhiteLabel);
+  const [collapsedGroups, setCollapsedGroups] = useState<string[]>(loadCollapsedGroups);
+  const toggleGroup = (label: string) => {
+    setCollapsedGroups((prev) => {
+      const next = prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label];
+      try { localStorage.setItem(NAV_COLLAPSED_KEY, JSON.stringify(next)); } catch { /* per-device convenience only */ }
+      return next;
+    });
+  };
+  const groups: NavGroup[] = [
+    ...menuSections,
+    ...(isAdmin ? [{ label: "Administration", items: isSuperAdmin ? [adminSection, superAdminSection] : [adminSection] }] : []),
+  ];
   // Real unread-message count for the WhatsApp badge (replaces the old hardcoded "3"); refreshed while the tab is visible.
   const [waUnread, setWaUnread] = useState(0);
   useEffect(() => {
@@ -115,7 +156,6 @@ export default function Sidebar({ activeSection, onSectionChange, collapsed, onT
   }, []);
 
   useEffect(() => {
-    setWl(loadWhiteLabel());
     const handler = () => setWl(loadWhiteLabel());
     window.addEventListener("whitelabel-updated", handler);
     return () => window.removeEventListener("whitelabel-updated", handler);
@@ -159,162 +199,78 @@ export default function Sidebar({ activeSection, onSectionChange, collapsed, onT
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="mx-3 my-3 px-3 py-2 rounded-lg bg-white/[0.04] border border-crm-border cursor-pointer hover:border-red-500/30 transition-colors"
+            className="mx-3 my-3 px-3 py-2 rounded-lg bg-white/[0.04] border border-crm-border"
           >
             <div className="flex items-center gap-2">
               <div className="w-5 h-5 rounded flex-shrink-0" style={{ background:"linear-gradient(135deg,#DC143C,#FF1744)" }} />
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-slate-200 truncate">Maxness</p>
-                <p className="text-[10px] text-slate-500">Premium Workspace</p>
+                <p className="text-xs font-semibold text-slate-200 truncate">{wl.brandName || "Maxness"}</p>
+                <p className="text-[10px] text-slate-500">Workspace</p>
               </div>
-              <TrendingUp size={12} className="text-slate-500" />
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
-        {menuSections.map((section) => (
-          <div key={section.label} className="mb-3">
-            <AnimatePresence>
+      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-2">
+        {groups.map((section) => {
+          const containsActive = section.items.some((it) => it.id === activeSection);
+          const open = collapsed || containsActive || !collapsedGroups.includes(section.label);
+          return (
+            <div key={section.label} className="mb-2">
               {!collapsed && (
-                <motion.p
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="text-[10px] font-semibold text-slate-600 uppercase tracking-widest px-2 pb-1"
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(section.label)}
+                  aria-expanded={open}
+                  className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[10px] font-semibold uppercase tracking-widest text-slate-600 hover:text-slate-400 transition-colors"
+                  style={section.label === "Administration" ? { color: "rgba(212,175,55,0.6)" } : undefined}
                 >
                   {section.label}
-                </motion.p>
-              )}
-            </AnimatePresence>
-            {section.items.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onSectionChange(item.id)}
-                  className={cn(
-                    "sidebar-item w-full flex items-center gap-3 px-2.5 py-2 mb-0.5",
-                    isActive ? "active" : "",
-                    collapsed ? "justify-center" : ""
-                  )}
-                  title={collapsed ? item.label : undefined}
-                >
-                  <Icon
-                    size={17}
-                    className="flex-shrink-0 transition-colors"
-                    style={{ color: isActive ? "#D4AF37" : undefined }}
-                  />
-                  <AnimatePresence>
-                    {!collapsed && (
-                      <motion.span
-                        initial={{ opacity: 0, x: -8 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: -8 }}
-                        transition={{ duration: 0.15 }}
-                        className={cn(
-                          "flex-1 text-sm whitespace-nowrap text-left",
-                          isActive ? "font-semibold" : "text-slate-400"
-                        )}
-                      >
-                        {item.label}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                  {!collapsed && ((item.id === "whatsapp" ? waUnread : "badge" in item ? item.badge : 0) ?? 0) > 0 && !isLocked(item.id) && !isRbacBlocked(item.id) && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full" style={{ background:"rgba(212,175,55,0.15)", color:"#D4AF37", border:"1px solid rgba(212,175,55,0.3)" }}>
-                      {item.id === "whatsapp" ? (waUnread > 99 ? "99+" : waUnread) : "badge" in item ? item.badge : null}
-                    </span>
-                  )}
-                  {!collapsed && (isLocked(item.id) || isRbacBlocked(item.id)) && (
-                    <span title={isRbacBlocked(item.id) ? `Your role (${user?.role}) can't access this` : undefined}>
-                      <Lock size={11} className={cn("flex-shrink-0", isRbacBlocked(item.id) ? "text-rose-700" : "text-slate-700")} />
-                    </span>
-                  )}
+                  <ChevronDown size={11} className={cn("transition-transform", open ? "" : "-rotate-90")} />
                 </button>
-              );
-            })}
-          </div>
-        ))}
+              )}
+              {open && section.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeSection === item.id;
+                const blocked = isLocked(item.id) || isRbacBlocked(item.id);
+                const unread = item.id === "whatsapp" ? waUnread : 0;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => onSectionChange(item.id)}
+                    aria-current={isActive ? "page" : undefined}
+                    className={cn(
+                      "sidebar-item w-full flex items-center gap-3 px-2.5 py-2 mb-0.5",
+                      isActive ? "active" : "",
+                      collapsed ? "justify-center" : ""
+                    )}
+                    title={collapsed ? item.label : undefined}
+                  >
+                    <Icon size={17} className="flex-shrink-0 transition-colors" style={{ color: isActive ? "#D4AF37" : undefined }} />
+                    {!collapsed && (
+                      <span className={cn("flex-1 text-sm whitespace-nowrap text-left", isActive ? "font-semibold" : "text-slate-400")}>
+                        {item.label}
+                      </span>
+                    )}
+                    {!collapsed && unread > 0 && !blocked && (
+                      <span aria-label={`${unread} unread`} className="text-[10px] font-bold px-1.5 py-0.5 rounded-full" style={{ background:"rgba(212,175,55,0.15)", color:"#D4AF37", border:"1px solid rgba(212,175,55,0.3)" }}>
+                        {unread > 99 ? "99+" : unread}
+                      </span>
+                    )}
+                    {!collapsed && blocked && (
+                      <span title={isRbacBlocked(item.id) ? `Your role (${user?.role}) can't access this` : "Not included in your plan"}>
+                        <Lock size={11} className={cn("flex-shrink-0", isRbacBlocked(item.id) ? "text-rose-700" : "text-slate-700")} />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
       </nav>
-
-      {/* Admin Panel — Admin + Super Admin */}
-      {isAdmin && (
-        <div className="px-3 mb-2">
-          {!collapsed && (
-            <p className="text-[10px] font-semibold text-slate-600 uppercase tracking-widest px-2 pb-1">Admin</p>
-          )}
-          {(() => {
-            const Icon = adminSection.icon;
-            const isActive = activeSection === adminSection.id;
-            return (
-              <button
-                onClick={() => onSectionChange(adminSection.id)}
-                className={cn(
-                  "sidebar-item w-full flex items-center gap-3 px-2.5 py-2",
-                  isActive ? "active" : "",
-                  collapsed ? "justify-center" : ""
-                )}
-                title={collapsed ? adminSection.label : undefined}
-              >
-                <Icon size={17} className="flex-shrink-0 transition-colors" style={{ color: isActive ? "#D4AF37" : undefined }} />
-                <AnimatePresence>
-                  {!collapsed && (
-                    <motion.span
-                      initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }} transition={{ duration: 0.15 }}
-                      className={cn("flex-1 text-sm whitespace-nowrap text-left", !isActive && "text-slate-400")}
-                      style={{ color: isActive ? "#D4AF37" : undefined, fontWeight: isActive ? 600 : undefined }}
-                    >
-                      {adminSection.label}
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </button>
-            );
-          })()}
-        </div>
-      )}
-
-      {/* Super Admin — only for Super Admin role */}
-      {isSuperAdmin && (
-        <div className="px-3 mb-2">
-          {!collapsed && (
-            <p className="text-[10px] font-semibold uppercase tracking-widest px-2 pb-1" style={{ color:"rgba(212,175,55,0.5)" }}>Super Admin</p>
-          )}
-          {(() => {
-            const Icon = superAdminSection.icon;
-            const isActive = activeSection === superAdminSection.id;
-            return (
-              <button
-                onClick={() => onSectionChange(superAdminSection.id)}
-                className={cn(
-                  "sidebar-item w-full flex items-center gap-3 px-2.5 py-2",
-                  isActive ? "active" : "",
-                  collapsed ? "justify-center" : ""
-                )}
-                title={collapsed ? superAdminSection.label : undefined}
-                style={!isActive ? { borderColor:"rgba(212,175,55,0.15)" } : undefined}
-              >
-                <Icon size={17} className="flex-shrink-0" style={{ color: isActive ? "#D4AF37" : "rgba(212,175,55,0.6)" }} />
-                <AnimatePresence>
-                  {!collapsed && (
-                    <motion.span
-                      initial={{ opacity:0, x:-8 }} animate={{ opacity:1, x:0 }} exit={{ opacity:0, x:-8 }} transition={{ duration:0.15 }}
-                      className="flex-1 text-sm whitespace-nowrap text-left font-semibold"
-                      style={{ color: isActive ? "#D4AF37" : "rgba(212,175,55,0.7)" }}
-                    >
-                      {superAdminSection.label}
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </button>
-            );
-          })()}
-        </div>
-      )}
 
       {/* User Profile */}
       <div className="border-t border-crm-border p-3 space-y-1">
@@ -326,7 +282,7 @@ export default function Sidebar({ activeSection, onSectionChange, collapsed, onT
             {!collapsed && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex-1 min-w-0">
                 <p className="text-xs font-medium text-slate-200 truncate">{user?.name ?? "User"}</p>
-                <p className="text-[10px] text-slate-500">{user?.role ?? "Member"} · Pro</p>
+                <p className="text-[10px] text-slate-500">{user?.role ?? "Member"}</p>
               </motion.div>
             )}
           </AnimatePresence>

@@ -2,7 +2,7 @@
 // WhatsApp Broadcast — server actions for the Broadcast tab (RBAC resource "automation", same as Comms Hub).
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import {
   personalize, fillNumbered, normalizeContactPhone, resolveAudience, createBroadcast, setBroadcastStatus, retryFailed, runBroadcastBatch, sentInLast24h,
   type AudienceSpec, type BroadcastInput, type BatchReport,
@@ -35,6 +35,7 @@ async function qrLive(env: NodeJS.ProcessEnv): Promise<QrLive | null> {
 }
 
 export async function listBroadcasts(token?: string): Promise<{ items: BroadcastSummary[]; sentLast24h: number; dailyCap: number; provider: string; qr: QrLive | null }> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return { items: [], sentLast24h: 0, dailyCap: 0, provider: "", qr: null };
   const db = getDb();
   const { data } = await db.from("wa_broadcasts").select("id,name,mode,status,note,scheduled_at,created_at,total").order("created_at", { ascending: false }).limit(30);
@@ -59,6 +60,7 @@ export async function listBroadcasts(token?: string): Promise<{ items: Broadcast
 }
 
 export async function getBroadcastRecipients(id: string, status?: string, token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   let q = getDb().from("wa_broadcast_recipients").select("id,phone,name,status,error,sent_at,delivered_at,read_at,replied_at").eq("broadcast_id", id);
   if (status === "replied") q = q.not("replied_at", "is", null);
@@ -68,6 +70,7 @@ export async function getBroadcastRecipients(id: string, status?: string, token?
 }
 
 export async function previewAudience(spec: AudienceSpec, token?: string): Promise<{ total: number; sendable: number; dnc: number; duplicates: number; invalid: string[]; sample: { name: string; phone: string }[] }> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return { total: 0, sendable: 0, dnc: 0, duplicates: 0, invalid: [], sample: [] };
   const a = await resolveAudience(spec);
   return { total: a.contacts.length, sendable: a.sendable.length, dnc: a.dnc, duplicates: a.duplicates, invalid: a.invalid.slice(0, 20), sample: a.sendable.slice(0, 5).map((c) => ({ name: c.name, phone: c.phone })) };
@@ -75,6 +78,7 @@ export async function previewAudience(spec: AudienceSpec, token?: string): Promi
 
 /** Distinct values to build the audience filter chips. */
 export async function getAudienceOptions(token?: string): Promise<{ stages: string[]; owners: string[]; tags: string[]; leads: { id: number; name: string; phone: string }[] }> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return { stages: [], owners: [], tags: [], leads: [] };
   const { data } = await getDb().from("leads").select("id,name,phone,stage,owner,tags").order("created_at", { ascending: false }).limit(5000);
   const rows = (data ?? []) as Row[];
@@ -87,6 +91,7 @@ export async function getAudienceOptions(token?: string): Promise<{ stages: stri
 }
 
 export async function createWaBroadcast(input: BroadcastInput, startNow: boolean, token?: string): Promise<{ ok: boolean; id?: string; error?: string; total?: number; skipped?: number; status?: string }> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "create"))) return { ok: false, error: "Forbidden" };
   const r = await createBroadcast(input);
   if (!r.ok || !r.id) return r;
@@ -95,6 +100,7 @@ export async function createWaBroadcast(input: BroadcastInput, startNow: boolean
 }
 
 export async function controlBroadcast(id: string, action: "start" | "pause" | "resume" | "cancel" | "retry" | "delete", token?: string): Promise<{ ok: boolean; error?: string; status?: string; requeued?: number }> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await ok(token, action === "delete" ? "delete" : "update"))) return { ok: false, error: "Forbidden" };
   if (action === "retry") return retryFailed(id);
   if (action === "delete") {
@@ -108,12 +114,14 @@ export async function controlBroadcast(id: string, action: "start" | "pause" | "
 
 /** One batch (~20 s) — the Broadcast tab calls this in a loop while a broadcast runs; the cron does the same when no one is watching. */
 export async function runBroadcastNow(id: string, token?: string): Promise<BatchReport | null> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "update"))) return null;
   return runBroadcastBatch(id, 20_000);
 }
 
 /** Sends the composed message to ONE number so you can see exactly what clients will get. */
 export async function sendBroadcastTest(input: Pick<BroadcastInput, "mode" | "body" | "mediaUrl" | "templateName" | "templateLang" | "templateParams" | "optOutFooter">, phone: string, token?: string): Promise<{ ok: boolean; detail: string }> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "create"))) return { ok: false, detail: "Forbidden" };
   const cfg = await loadWaConfig();
   const to = normalizeContactPhone(phone, cfg.limits.defaultCountryCode);

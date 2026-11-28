@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, Send, Loader2, Bot, User, Building2 } from "lucide-react";
 import { Card, Badge, SectionHeader, EmptyState } from "@/components/ui";
 import { cn } from "@/lib/utils";
+import { authHeaders } from "@/lib/security/clientSession";
 
 interface ChatMessage {
   id: number;
@@ -47,7 +48,7 @@ export default function SalesAssistant() {
     try {
       const res = await fetch("/api/assistant/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
           question,
           context: { company: company.trim() || undefined, services: [] as string[] },

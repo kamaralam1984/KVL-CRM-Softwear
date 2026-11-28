@@ -2,7 +2,7 @@
 //
 // Secure it with the same shared secret as /api/leadgen/run:
 //   header:  Authorization: Bearer <LEADGEN_CRON_SECRET | CRON_SECRET>
-// If neither env var is set, the route runs open (dev convenience).
+// If neither env var is set, the route is open only in local development.
 //
 // Body:
 //   { "type": "csv", "data": "<raw csv text>" }
@@ -14,18 +14,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseCsvLeads, parseApiLeads, parseManualLead } from "@/lib/leadgen/import";
 import type { RawLead } from "@/lib/leadgen/types";
+import { guardApiRequest } from "@/lib/security/apiGuard";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  // Same guard style as /api/leadgen/run — only enforced if a secret is set.
-  const secret = process.env.LEADGEN_CRON_SECRET ?? process.env.CRON_SECRET;
-  if (secret) {
-    const auth = req.headers.get("authorization");
-    if (auth !== `Bearer ${secret}`) {
-      return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
-    }
-  }
+  // Cron-only: shared secret required (open only in local development when none is configured).
+  const guard = await guardApiRequest(req, { secrets: ["LEADGEN_CRON_SECRET", "CRON_SECRET"] });
+  if (!guard.ok) return guard.response;
 
   let body: unknown;
   try {

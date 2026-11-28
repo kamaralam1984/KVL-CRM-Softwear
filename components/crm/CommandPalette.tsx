@@ -134,8 +134,6 @@ export default function CommandPalette({ onNavigate, onOpenAI }: CommandPaletteP
     if (open) setTimeout(() => inputRef.current?.focus(), 50);
   }, [open]);
 
-  useEffect(() => { setSelected(0); }, [query]);
-
   const handleKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setSelected(s => Math.min(s + 1, filtered.length - 1)); }
     if (e.key === "ArrowUp")   { e.preventDefault(); setSelected(s => Math.max(s - 1, 0)); }
@@ -146,8 +144,6 @@ export default function CommandPalette({ onNavigate, onOpenAI }: CommandPaletteP
     navigate: "Navigation", create: "Create", action: "Actions", recent: "Recent",
     lead: "Leads", customer: "Customers", deal: "Deals",
   };
-
-  let lastCat = "";
 
   return (
     <>
@@ -174,7 +170,7 @@ export default function CommandPalette({ onNavigate, onOpenAI }: CommandPaletteP
                 <input
                   ref={inputRef}
                   value={query}
-                  onChange={e => setQuery(e.target.value)}
+                  onChange={e => { setQuery(e.target.value); setSelected(0); }}
                   onKeyDown={handleKey}
                   placeholder="Search commands, sections, actions..."
                   className="flex-1 bg-transparent text-sm text-slate-200 placeholder-slate-600 outline-none"
@@ -185,12 +181,11 @@ export default function CommandPalette({ onNavigate, onOpenAI }: CommandPaletteP
               {/* Results */}
               <div className="max-h-[380px] overflow-y-auto py-2">
                 {filtered.length === 0 && (
-                  <div className="py-8 text-center text-slate-500 text-sm">No commands found for "{query}"</div>
+                  <div className="py-8 text-center text-slate-500 text-sm">No commands found for &quot;{query}&quot;</div>
                 )}
                 {filtered.map((cmd, i) => {
                   const Icon = cmd.icon;
-                  const showHeader = cmd.category !== lastCat;
-                  if (showHeader) lastCat = cmd.category;
+                  const showHeader = i === 0 || filtered[i - 1].category !== cmd.category;
                   return (
                     <div key={cmd.id}>
                       {showHeader && (

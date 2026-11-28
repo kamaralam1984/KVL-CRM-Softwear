@@ -18,6 +18,7 @@ import {
 import { cn, formatCurrency } from "@/lib/utils";
 import { Card, SectionHeader, EmptyState } from "@/components/ui";
 import type { DocType, DocInput } from "@/lib/documents/types";
+import { authHeaders } from "@/lib/security/clientSession";
 
 const inputCls =
   "w-full px-3 py-2 rounded-xl bg-white/[0.05] border border-crm-border text-xs text-slate-200 placeholder-slate-600 outline-none focus:border-blue-500/50 transition-colors";
@@ -84,7 +85,7 @@ export default function ProposalGenerator() {
 
       const res = await fetch("/api/documents/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ input, format: "html" }),
       });
       if (!res.ok) throw new Error(`Server responded ${res.status}`);
@@ -159,7 +160,7 @@ export default function ProposalGenerator() {
                 <label className="text-[11px] text-slate-500 mb-1 block">Company / Recipient *</label>
                 <input
                   className={inputCls}
-                  placeholder="TechNova Inc"
+                  placeholder="Company name"
                   value={company}
                   onChange={(e) => setCompany(e.target.value)}
                 />
@@ -177,7 +178,7 @@ export default function ProposalGenerator() {
                 <label className="text-[11px] text-slate-500 mb-1 block">Your Company</label>
                 <input
                   className={inputCls}
-                  placeholder="Freedom With AI"
+                  placeholder="Your company name"
                   value={senderCompany}
                   onChange={(e) => setSenderCompany(e.target.value)}
                 />

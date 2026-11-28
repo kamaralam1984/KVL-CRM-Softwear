@@ -4,7 +4,7 @@
 // Soft-mode token handling matches the rest of the codebase (see lib/security/requireAction.ts).
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { addSuppression, removeSuppression } from "@/lib/compliance/dnc";
 import { getCommsSettings, saveCommsSetting, type CommsSettings } from "@/lib/comms/settings";
 import { sendWhatsApp, sendWhatsAppMedia, sendWhatsAppTemplate, sendSms, sendEmail } from "@/lib/messaging/send";
@@ -23,6 +23,7 @@ const fail = (...args: unknown[]) => console.error("[comms]", ...args);
 
 // ── Notifications (bell) ─────────────────────────────────────────────────────
 export async function getNotifications(token?: string): Promise<{ items: Row[]; unread: number }> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return { items: [], unread: 0 };
   try {
     const { data } = await getDb().from("notifications").select("*").order("created_at", { ascending: false }).limit(40);
@@ -31,20 +32,24 @@ export async function getNotifications(token?: string): Promise<{ items: Row[]; 
   } catch (e) { fail(e); return { items: [], unread: 0 }; }
 }
 export async function markNotificationsRead(token?: string): Promise<void> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await ok(token, "update"))) return;
   try { await getDb().from("notifications").update({ read: true }).eq("read", false); } catch (e) { fail(e); }
 }
 
 // ── Do-Not-Contact ───────────────────────────────────────────────────────────
 export async function listSuppressions(token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try { const { data } = await getDb().from("suppressions").select("*").order("created_at", { ascending: false }).limit(300); return (data ?? []) as Row[]; } catch (e) { fail(e); return []; }
 }
 export async function addDnc(contact: { phone?: string; email?: string }, reason: string, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "create"))) return false;
   await addSuppression(contact, { reason, source: "manual" }); return true;
 }
 export async function removeDnc(contact: { phone?: string; email?: string }, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "delete", token);
   if (!(await ok(token, "delete"))) return false;
   await removeSuppression(contact); return true;
 }
@@ -52,10 +57,12 @@ export async function removeDnc(contact: { phone?: string; email?: string }, tok
 // ── Templates & quick replies ────────────────────────────────────────────────
 export type TemplateInput = { id?: string; kind: "whatsapp" | "email" | "quick_reply"; name: string; subject?: string; body: string; meta_name?: string; language?: string; approved?: boolean };
 export async function listTemplates(kind?: string, token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try { let q = getDb().from("message_templates").select("*").order("name"); if (kind) q = q.eq("kind", kind); const { data } = await q; return (data ?? []) as Row[]; } catch (e) { fail(e); return []; }
 }
 export async function saveTemplate(t: TemplateInput, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await ok(token, t.id ? "update" : "create"))) return false;
   try {
     const row = { kind: t.kind, name: t.name.trim(), subject: t.subject ?? "", body: t.body, meta_name: t.meta_name ?? "", language: t.language ?? "en", approved: Boolean(t.approved), updated_at: new Date().toISOString() };
@@ -65,6 +72,7 @@ export async function saveTemplate(t: TemplateInput, token?: string): Promise<bo
   } catch (e) { fail(e); return false; }
 }
 export async function deleteTemplate(id: string, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "delete", token);
   if (!(await ok(token, "delete"))) return false;
   try { await getDb().from("message_templates").delete().eq("id", id); return true; } catch (e) { fail(e); return false; }
 }
@@ -72,6 +80,8 @@ export async function deleteTemplate(id: string, token?: string): Promise<boolea
 // ── Settings ─────────────────────────────────────────────────────────────────
 export async function loadCommsSettings(token?: string): Promise<CommsSettings | null> { return (await ok(token, "read")) ? getCommsSettings() : null; }
 export async function saveCommsSettings(patch: Partial<CommsSettings>, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "update", token);
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "update"))) return false;
   let all = true;
   for (const [k, v] of Object.entries(patch)) all = (await saveCommsSetting(k as keyof CommsSettings, v as never)) && all;
@@ -80,15 +90,18 @@ export async function saveCommsSettings(patch: Partial<CommsSettings>, token?: s
 
 // ── Unified inbox (WhatsApp/SMS/webchat) ─────────────────────────────────────
 export async function getInbox(token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try { const { data } = await getDb().from("conversations").select("*").order("last_message_at", { ascending: false }).limit(100); return (data ?? []) as Row[]; } catch (e) { fail(e); return []; }
 }
 /** Total unread customer messages across all conversations (sidebar badge). */
 export async function getUnreadTotal(token?: string): Promise<number> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return 0;
   try { const { data } = await getDb().from("conversations").select("unread_count").gt("unread_count", 0).limit(2000); return (data ?? []).reduce((n, r) => n + Number(r.unread_count ?? 0), 0); } catch { return 0; }
 }
 export async function getThread(conversationId: string, token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try {
     const db = getDb();
@@ -97,10 +110,12 @@ export async function getThread(conversationId: string, token?: string): Promise
   } catch (e) { fail(e); return []; }
 }
 export async function assignConversationTo(conversationId: string, assignee: string, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await ok(token, "update"))) return false;
   try { await getDb().from("conversations").update({ assigned_to: assignee }).eq("id", conversationId); return true; } catch (e) { fail(e); return false; }
 }
 export async function listTeamNames(token?: string): Promise<string[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try { const { data } = await getDb().from("team_members").select("name").order("name"); return (data ?? []).map((t) => t.name as string); } catch { return []; }
 }
@@ -110,6 +125,7 @@ export async function sendHumanMessage(p: {
   conversationId: string; channel: "whatsapp" | "sms"; phone: string; body: string; mediaUrl?: string;
   template?: { metaName: string; language: string; params: string[] };
 }, token?: string): Promise<{ ok: boolean; detail?: string }> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "create"))) return { ok: false, detail: "Forbidden" };
   const r = p.channel === "sms" ? await sendSms(p.phone, p.body)
     : p.template ? await sendWhatsAppTemplate(p.phone, { ...p.template, fallbackBody: p.body })
@@ -123,6 +139,7 @@ export async function sendHumanMessage(p: {
 
 // ── Email inbox ──────────────────────────────────────────────────────────────
 export async function getEmailThreads(token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try {
     const { data } = await getDb().from("email_log").select("id,thread_key,direction,subject,body,status,opens,clicks,lead_id,created_at").order("created_at", { ascending: false }).limit(400);
@@ -132,10 +149,12 @@ export async function getEmailThreads(token?: string): Promise<Row[]> {
   } catch (e) { fail(e); return []; }
 }
 export async function getEmailThread(threadKey: string, token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try { const { data } = await getDb().from("email_log").select("*").eq("thread_key", threadKey).order("created_at"); return (data ?? []) as Row[]; } catch (e) { fail(e); return []; }
 }
 export async function sendEmailReply(to: string, subject: string, body: string, token?: string): Promise<{ ok: boolean; detail?: string }> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "create"))) return { ok: false, detail: "Forbidden" };
   const r = await sendEmail(to, subject, body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>"), { sentBy: "human", transactional: true });
   if (r.ok) await handleHumanReply({ email: to });
@@ -144,23 +163,28 @@ export async function sendEmailReply(to: string, subject: string, body: string, 
 
 // ── Calls ────────────────────────────────────────────────────────────────────
 export async function getRecentCalls(token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try { const { data } = await getDb().from("call_logs").select("*, leads(name,company)").order("created_at", { ascending: false }).limit(60); return (data ?? []) as Row[]; } catch (e) { fail(e); return []; }
 }
 export async function searchLeadsForCall(q: string, token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try { const { data } = await getDb().from("leads").select("id,name,company,phone,owner").or(`name.ilike.%${q.replace(/[%,]/g, "")}%,company.ilike.%${q.replace(/[%,]/g, "")}%`).limit(8); return (data ?? []) as Row[]; } catch { return []; }
 }
 export async function placeCall(leadId: number, agentPhone: string, agent: string, token?: string): Promise<StartCallResult> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "create"))) return { ok: false, mode: "manual", detail: "Forbidden" };
   return startClickToCall({ leadId, agentPhone, agent });
 }
 export async function submitCallOutcome(p: { leadId: number; outcome: CallOutcome; notes?: string; callbackAtIso?: string; callLogId?: string; agent?: string }, token?: string): Promise<{ ok: boolean; action: string }> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "create"))) return { ok: false, action: "Forbidden" };
   return logCallOutcome({ leadId: p.leadId, outcome: p.outcome, notes: p.notes, callbackAt: p.callbackAtIso ? new Date(p.callbackAtIso) : null, callLogId: p.callLogId, agent: p.agent });
 }
 /** Returns the recording as a data URL (Twilio recordings need auth, so the browser can't fetch them directly). */
 export async function getCallRecording(callLogId: string, token?: string): Promise<{ ok: boolean; dataUrl?: string; detail?: string }> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return { ok: false, detail: "Forbidden" };
   try {
     const { data } = await getDb().from("call_logs").select("recording_url").eq("id", callLogId).maybeSingle();
@@ -177,20 +201,24 @@ export async function getCallRecording(callLogId: string, token?: string): Promi
 
 // ── Reminders ────────────────────────────────────────────────────────────────
 export async function listReminders(token?: string): Promise<Row[]> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return [];
   try { const { data } = await getDb().from("reminders").select("*").order("remind_at", { ascending: false }).limit(120); return (data ?? []) as Row[]; } catch (e) { fail(e); return []; }
 }
 export async function addReminder(p: { title: string; body?: string; atIso: string; audience: "team" | "client"; assignee?: string; phone?: string; email?: string }, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "create"))) return false;
   return Boolean(await createReminder({ kind: "custom", audience: p.audience, assignee: p.assignee, toPhone: p.phone ? normalizePhone(p.phone) : "", toEmail: p.email, title: p.title, body: p.body, remindAt: new Date(p.atIso) }));
 }
 export async function cancelReminder(id: string, token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await ok(token, "update"))) return false;
   try { await getDb().from("reminders").update({ status: "cancelled" }).eq("id", id).eq("status", "pending"); return true; } catch (e) { fail(e); return false; }
 }
 
 // ── Follow-up sequence editor ────────────────────────────────────────────────
 export async function loadSequence(token?: string): Promise<{ name: string; steps: SequenceStep[]; durationDays: number; custom: boolean } | null> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return null;
   try {
     const { data } = await getDb().from("followup_sequences").select("*").eq("is_default", true).maybeSingle();
@@ -200,6 +228,7 @@ export async function loadSequence(token?: string): Promise<{ name: string; step
 }
 /** Saves the default sequence. Applies to NEW enrollments only — in-flight leads keep their own snapshot. */
 export async function saveSequence(steps: SequenceStep[], token?: string): Promise<{ ok: boolean; detail?: string }> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await ok(token, "update"))) return { ok: false, detail: "Forbidden" };
   const clean = steps.filter((s) => s.body.trim()).map((s) => ({ ...s, atHours: Math.max(0, Math.round(Number(s.atHours) || 0)) })).sort((a, b) => a.atHours - b.atHours);
   if (!clean.length) return { ok: false, detail: "Add at least one step" };
@@ -210,6 +239,7 @@ export async function saveSequence(steps: SequenceStep[], token?: string): Promi
   } catch (e) { fail(e); return { ok: false, detail: String(e) }; }
 }
 export async function resetSequence(token?: string): Promise<boolean> {
+  await requirePermission("whatsapp", "update", token);
   if (!(await ok(token, "update"))) return false;
   try { await getDb().from("followup_sequences").delete().eq("key", "custom-default"); return true; } catch { return false; }
 }
@@ -224,6 +254,7 @@ export interface CommsReport {
   dncCount: number;
 }
 export async function getCommsReport(token?: string): Promise<CommsReport | null> {
+  await requirePermission("whatsapp", "read", token);
   if (!(await ok(token, "read"))) return null;
   try {
     const db = getDb();

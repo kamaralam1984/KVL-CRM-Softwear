@@ -19,6 +19,8 @@
 // of this writing; re-verify against current docs once real credentials exist.
 
 import { getDb } from "@/lib/db";
+import { assertCanStrict, requirePermission } from "@/lib/security/requireAction";
+import { issueOAuthState, consumeOAuthState } from "@/lib/security/oauthState";
 
 const AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -30,7 +32,12 @@ function callbackUrl(redirectOrigin: string): string {
 
 export async function getGoogleBusinessConnectUrl(
   redirectOrigin: string,
-): Promise<{ configured: boolean; url?: string }> {
+  accessToken?: string,
+): Promise<{ configured: boolean; url?: string; error?: string }> {
+  // Linking an external account is an admin action; the random state ties the callback to this browser.
+  if (!(await assertCanStrict(accessToken, "settings", "update"))) {
+    return { configured: true, error: "Only an admin can connect Google Business Profile." };
+  }
   const clientId = process.env.GOOGLE_BUSINESS_CLIENT_ID;
   if (!clientId) return { configured: false };
   const params = new URLSearchParams({
@@ -40,7 +47,7 @@ export async function getGoogleBusinessConnectUrl(
     scope: SCOPE,
     access_type: "offline",
     prompt: "consent",
-    state: "kvl-crm-settings",
+    state: await issueOAuthState("google_business"),
   });
   return { configured: true, url: `${AUTHORIZE_URL}?${params.toString()}` };
 }
@@ -48,7 +55,11 @@ export async function getGoogleBusinessConnectUrl(
 export async function exchangeGoogleBusinessCode(
   code: string,
   redirectOrigin: string,
+  state: string | null,
 ): Promise<{ ok: boolean; error?: string }> {
+  if (!(await consumeOAuthState("google_business", state))) {
+    return { ok: false, error: "invalid_state" };
+  }
   const clientId = process.env.GOOGLE_BUSINESS_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_BUSINESS_CLIENT_SECRET;
   if (!clientId || !clientSecret) return { ok: false, error: "Google Business Profile is not configured on this server." };
@@ -92,6 +103,7 @@ export async function exchangeGoogleBusinessCode(
 }
 
 export async function isGoogleBusinessConnected(): Promise<boolean> {
+  await requirePermission("settings", "read");
   try {
     const db = getDb();
     const { data } = await db.from("integration_connections").select("provider").eq("provider", "google_business").maybeSingle();
@@ -115,6 +127,7 @@ export interface GoogleReview {
 // sync yet", matching the empty-table state the Reputation section already
 // shows before any reviews exist.
 export async function fetchGoogleReviews(locationId: string): Promise<GoogleReview[]> {
+  await requirePermission("settings", "read");
   const clientId = process.env.GOOGLE_BUSINESS_CLIENT_ID;
   if (!clientId) return [];
 

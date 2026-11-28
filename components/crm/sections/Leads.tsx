@@ -4,9 +4,10 @@ import { motion } from "framer-motion";
 import { Search, Filter, Plus, MoreHorizontal, Star, Phone, Mail, Brain, Pencil, Trash2, Camera } from "lucide-react";
 import { leads as initialLeads } from "@/lib/data";
 import { getLeads, createLead, updateLead, deleteLead } from "@/lib/actions/leads";
+import { can } from "@/lib/security/rbac";
 import { triggerLeadCreated } from "@/lib/automation/engine";
 import { fireLeadCreatedGraphs } from "@/lib/actions/graphTriggers";
-import { getAccessToken } from "@/lib/security/clientSession";
+import { getAccessToken, authHeaders, getCurrentUserProfile } from "@/lib/security/clientSession";
 import { cn } from "@/lib/utils";
 import Modal from "@/components/ui/modal";
 
@@ -62,7 +63,7 @@ export default function Leads() {
       try {
         const res = await fetch("/api/ai/business-card", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...authHeaders() },
           body: JSON.stringify({ image: base64, mediaType: file.type || "image/jpeg" }),
         });
         const data = await res.json();
@@ -154,16 +155,26 @@ export default function Leads() {
     setShowModal(true);
   };
 
-  const removeLead = (id: number) => {
-    setLeadList((prev) => prev.filter((l) => l.id !== id));
+  // Only Admin / Super Admin may delete (enforced on the server; the button is hidden for others).
+  const [canDelete] = useState(() => can(getCurrentUserProfile().role, "leads", "delete"));
+  const [deleteError, setDeleteError] = useState("");
+  const removeLead = async (id: number) => {
     setOpenMenuId(null);
-    // Persist to the database when configured; demo mode throws → ignored (optimistic removal stays)
-    deleteLead(id).catch(() => {});
+    const lead = leadList.find((l) => l.id === id);
+    if (!window.confirm(`Delete lead "${lead?.name ?? id}"? A copy is kept in the deleted-leads archive.`)) return;
+    setDeleteError("");
+    try {
+      await deleteLead(id);
+      setLeadList((prev) => prev.filter((l) => l.id !== id)); // only after the server confirms
+    } catch {
+      setDeleteError("Couldn't delete this lead — only an Admin can delete leads.");
+    }
   };
 
   return (
     <>
       <div className="p-5 h-full overflow-y-auto space-y-4">
+        {deleteError && <p role="alert" className="text-xs text-rose-400 border border-rose-500/30 bg-rose-500/10 rounded-lg px-3 py-2">{deleteError}</p>}
         {/* Stats */}
         <div className="grid grid-cols-4 gap-3">
           {[
@@ -215,20 +226,22 @@ export default function Leads() {
           </button>
         </div>
 
-        {/* AI Suggestion Banner */}
-        <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-violet-500/20 text-xs" style={{ background: "linear-gradient(135deg, rgba(109,40,217,0.12), rgba(59,130,246,0.06))" }}>
-          <Brain size={14} className="text-violet-400 flex-shrink-0" />
-          <p className="text-slate-300"><span className="text-violet-300 font-medium">AI Recommendation:</span> Lisa Zhang (HealthTech AI) has a score of 95 and hasn&apos;t been contacted in 1h — high close probability. Follow up now!</p>
-          <button
-            onClick={() => {
-              const lead = leadList.find((l) => l.name === "Lisa Zhang");
-              if (lead) openEdit(lead);
-            }}
-            className="ml-auto flex-shrink-0 text-blue-400 hover:text-blue-300 font-medium"
-          >
-            Act
-          </button>
-        </div>
+        {/* Suggestion banner — the highest-scoring hot lead from the real list; hidden when there is none */}
+        {(() => {
+          const top = [...leadList].filter((l) => l.status === "hot").sort((a, b) => b.score - a.score)[0];
+          if (!top) return null;
+          return (
+            <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-violet-500/20 text-xs" style={{ background: "linear-gradient(135deg, rgba(109,40,217,0.12), rgba(59,130,246,0.06))" }}>
+              <Brain size={14} className="text-violet-400 flex-shrink-0" />
+              <p className="text-slate-300">
+                <span className="text-violet-300 font-medium">Top lead:</span> {top.name}{top.company ? ` (${top.company})` : ""} has a score of {top.score}{top.last_contact ? ` — last contact ${top.last_contact}` : ""}. Follow up now.
+              </p>
+              <button onClick={() => openEdit(top)} className="ml-auto flex-shrink-0 text-blue-400 hover:text-blue-300 font-medium">
+                Act
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Leads Grid */}
         {!loading && filtered.length === 0 ? (
@@ -278,12 +291,14 @@ export default function Leads() {
                           >
                             <Pencil size={11} /> Edit
                           </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); removeLead(lead.id); }}
-                            className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-rose-400 hover:bg-white/[0.06]"
-                          >
-                            <Trash2 size={11} /> Delete
-                          </button>
+                          {canDelete && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); removeLead(lead.id); }}
+                              className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-rose-400 hover:bg-white/[0.06]"
+                            >
+                              <Trash2 size={11} /> Delete
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>

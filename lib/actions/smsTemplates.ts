@@ -4,7 +4,7 @@
 // DLT template an outbound SMS was sent under.
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { DEFAULT_SITE_ID } from "@/lib/sites/store";
 
 export type SmsTemplate = {
@@ -64,6 +64,7 @@ export async function saveSmsTemplate(
 // an internal lookup, not a user-facing action) to find an approved template
 // for audit-trail logging. Returns null on any miss, never throws.
 export async function findApprovedSmsTemplate(templateKey: string, siteId = DEFAULT_SITE_ID): Promise<SmsTemplate | null> {
+  await requirePermission("settings", "read");
   try {
     const db = getDb();
     const { data, error } = await db

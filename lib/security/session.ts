@@ -7,7 +7,7 @@
 
 import { getDb } from "@/lib/db";
 import { parseDemoToken } from "./demoToken";
-import { getUserFromToken } from "@/lib/auth/service";
+import { getUserFromToken, authConfigured } from "@/lib/auth/service";
 
 export interface Session {
   userId: string;
@@ -20,6 +20,13 @@ export async function requireAuth(accessToken?: string): Promise<Session | null>
 
   const demo = parseDemoToken(accessToken);
   if (demo) {
+    // Demo tokens are unsigned (the client picks its own role), so they are only honoured
+    // in demo mode — no database at all. With a database, accepting one would let anyone
+    // claim any role (e.g. "Super Admin") over real data just by sending the header.
+    if (process.env.DATABASE_URL || authConfigured()) {
+      console.warn("[security] session: demo-mode token rejected (real auth is configured)");
+      return null;
+    }
     console.warn("[security] session: demo-mode token accepted (not a real session)");
     return { userId: demo.userId, role: demo.role, demo: true };
   }

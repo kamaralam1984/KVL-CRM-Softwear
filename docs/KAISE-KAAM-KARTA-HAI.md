@@ -65,14 +65,9 @@ Ab browser me kholo: **http://localhost:3008**
 
 Website khulte hi **login page** aata hai (KVL CRM logo ke saath).
 
-| Role | Email | Password |
-|------|-------|----------|
-| 👑 Super Admin | kamaralam137@gmail.com | Khushi@143 |
-| 🛠️ Admin | animesh@freedomwithai.com | demo123 |
-| 👤 Viewer | demo@crm.com | demo |
-
-- **database + auth configured hai** → real login
-- **Configured nahi hai** → demo login (upar wale accounts se)
+- **Database + auth configured hai** → real login (signup/login se bane accounts; pehla account Admin hota hai)
+- **Configured nahi hai** → demo mode: koi bhi email + 4+ character password se local workspace (Admin) khulta hai.
+  Source code me koi login/password nahi rakha jata.
 
 Login ke baad **Dashboard** khulta hai, aur left side me poora menu (Sidebar) dikhta hai.
 

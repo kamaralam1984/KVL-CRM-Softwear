@@ -4,7 +4,7 @@
 
 import { headers } from "next/headers";
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { rateLimit } from "@/lib/security/rateLimit";
 import { DEFAULT_SITE_ID } from "@/lib/sites/store";
 import { isEmailConfigured } from "@/lib/messaging/send";
@@ -171,6 +171,7 @@ export async function getRegistrations(webinarId: string, accessToken?: string):
 // lib/actions/pages.ts::getPageBySlug / lib/actions/forms.ts::getFormBySlug) ─
 
 export async function getWebinarBySlug(slug: string, siteId = DEFAULT_SITE_ID): Promise<WebinarRow | null> {
+  await requirePermission("marketing", "read");
   try {
     const db = getDb();
     const { data, error } = await db.from("webinars").select("*").eq("site_id", siteId).eq("slug", slug).eq("published", true).maybeSingle();

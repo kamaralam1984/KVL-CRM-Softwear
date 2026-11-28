@@ -16,7 +16,10 @@ import ModuleDetailModal from "@/components/crm/ModuleDetailModal";
 import { MODULE_CONTENT, type ModuleContent } from "@/lib/moduleContent";
 import AnalyticsTracker from "@/lib/tracking/sdk/AnalyticsTracker";
 import ConsentBanner from "@/lib/tracking/sdk/ConsentBanner";
+import { readInitialTheme } from "@/components/crm/ThemeContext";
+import { useHydrated } from "@/lib/hooks/useHydrated";
 import { kvlAnalytics } from "@/lib/tracking/sdk/client";
+import { COPYRIGHT, whatsappLink } from "@/lib/siteContact";
 
 /* ══════════════════════════════════════════════
    BRAND ACCENTS
@@ -200,11 +203,6 @@ function FadeIn({ children, delay = 0, className = "" }: { children: React.React
    DATA
 ══════════════════════════════════════════════ */
 
-const testimonials = [
-  { name: "Marcus Williams", role: "CEO, GrowthBridge",         img: "https://images.unsplash.com/photo-1560250097-0b93528c311a?w=80&h=80&fit=crop&q=80", text: "We tried 6 different platforms over 3 years. Nothing came close. The WhatsApp integration and automation workflows are game-changers for our team of 30+ reps." },
-  { name: "Sarah Chen",      role: "VP Sales, TechFlow Inc",    img: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=80&h=80&fit=crop&q=80", text: "Our pipeline is now 3× larger and we close deals 40% faster. The revenue intelligence alone paid for the subscription in the first week." },
-  { name: "Priya Patel",     role: "Head of Revenue, CloudScale",img: "https://images.unsplash.com/photo-1580489944761-15a19d654956?w=80&h=80&fit=crop&q=80", text: "The churn risk alert caught our biggest account two weeks before we would have noticed. That one insight saved us $180K in annual recurring revenue." },
-];
 
 const steps = [
   { num: "01", icon: Rocket, title: "Sign Up in 60 Seconds",    desc: "No credit card needed. Create your workspace, invite your team, and start closing deals immediately.",    img: "https://images.unsplash.com/photo-1551434678-e076c223a692?w=400&h=240&fit=crop&q=80" },
@@ -296,12 +294,13 @@ const commChannels = [
   { icon: Inbox,         title: "Unified Inbox",   color: "#00A86B", desc: "One inbox for every channel. No context switching, no missed messages, no dropped conversations ever.", tags: ["All channels","Team view","Tagging"] },
 ];
 
+// Only capabilities the product actually implements — no certifications or SLAs it doesn't hold.
 const securityBadges = [
-  { icon: Shield, title: "SOC 2 Type II",  desc: "Certified & audited annually" },
-  { icon: Lock,   title: "GDPR",           desc: "Fully compliant, EU-ready" },
-  { icon: Key,    title: "256-bit AES",    desc: "All data encrypted at rest" },
-  { icon: Eye,    title: "Audit Trails",   desc: "Every action logged & tracked" },
-  { icon: Server, title: "99.99% Uptime",  desc: "SLA-backed infrastructure" },
+  { icon: Shield, title: "Role-Based Access", desc: "Every API checks the user's role" },
+  { icon: Lock,   title: "Encrypted Transport", desc: "TLS on every connection" },
+  { icon: Key,    title: "Hashed Passwords",  desc: "scrypt hashing + optional 2FA" },
+  { icon: Eye,    title: "Audit Trails",      desc: "Key actions logged & tracked" },
+  { icon: Server, title: "Rate Limiting",     desc: "Login & public endpoints protected" },
 ];
 
 /* ══════════════════════════════════════════════
@@ -315,8 +314,6 @@ function AutomationShowcase({ T, dark, goldGrad }: { T: ThemeObj; dark: boolean;
   const [logCount,       setLogCount]       = useState(2);
 
   const wf = WORKFLOWS[activeWorkflow];
-
-  useEffect(() => { setActiveStep(0); setLogCount(2); }, [activeWorkflow]);
 
   useEffect(() => {
     const t = setInterval(() => setActiveStep(s => (s + 1) % wf.steps.length), 1700);
@@ -336,7 +333,7 @@ function AutomationShowcase({ T, dark, goldGrad }: { T: ThemeObj; dark: boolean;
       {/* Workflow tabs */}
       <div className="flex border-b" style={{ borderColor: T.mockupBorder }}>
         {WORKFLOWS.map((w, i) => (
-          <button key={w.id} onClick={() => setActiveWorkflow(i)}
+          <button key={w.id} onClick={() => { setActiveWorkflow(i); setActiveStep(0); setLogCount(2); }}
             className="flex-1 px-3 py-3.5 text-xs font-semibold transition-all flex items-center justify-center gap-1.5"
             style={{
               color: activeWorkflow === i ? "#D4AF37" : T.text2,
@@ -485,7 +482,9 @@ function AutomationShowcase({ T, dark, goldGrad }: { T: ThemeObj; dark: boolean;
 interface LandingPageProps { onGetStarted: () => void }
 
 export default function LandingPage({ onGetStarted }: LandingPageProps) {
-  const [dark,          setDark]          = useState(true);
+  const hydrated = useHydrated();
+  const [darkChoice,    setDarkChoice]    = useState<boolean | null>(null);
+  const dark = darkChoice ?? (hydrated ? readInitialTheme() : true);
   const [menuOpen,      setMenuOpen]      = useState(false);
   const [scrolled,      setScrolled]      = useState(false);
   const [videoOpen,     setVideoOpen]     = useState(false);
@@ -500,13 +499,9 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
   const heroOp = useTransform(scrollYProgress, [0, 0.75], [1, 0]);
 
   // Persist theme preference
-  useEffect(() => {
-    const saved = localStorage.getItem("kvl_theme");
-    if (saved) setDark(saved === "dark");
-  }, []);
   const toggleDark = () => {
     const next = !dark;
-    setDark(next);
+    setDarkChoice(next);
     localStorage.setItem("kvl_theme", next ? "dark" : "light");
   };
 
@@ -642,7 +637,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
             style={{ borderColor: T.badgeBorder, background: T.badgeBg, color: T.badgeText }}>
             <motion.span animate={{ scale:[1,1.5,1] }} transition={{ duration:1.5, repeat:Infinity }}
               className="w-1.5 h-1.5 rounded-full" style={{ background: T.badgeText }} />
-            Trusted by 2,400+ Revenue Teams Worldwide
+            AI CRM · WhatsApp · Email · Automation — in one place
             <ChevronRight size={12} />
           </motion.div>
 
@@ -701,7 +696,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
           {/* Trust row */}
           <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }} transition={{ delay:0.6 }}
             className="flex flex-wrap items-center justify-center gap-6 text-xs mb-20" style={{ color: T.text3 }}>
-            {["No credit card required","14-day free trial","Cancel anytime","GDPR compliant"].map((t) => (
+            {["No credit card required","14-day free trial","Cancel anytime"].map((t) => (
               <span key={t} className="flex items-center gap-1.5"><Check size={11} style={{ color:"#00843D" }} />{t}</span>
             ))}
           </motion.div>
@@ -818,124 +813,6 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
         </div>
       </section>
 
-      {/* ── CUSTOMER SUCCESS ──────────────────────────────────── */}
-      <section id="testimonials" className="py-28 max-w-7xl mx-auto px-6">
-        <FadeIn className="text-center mb-16">
-          <span className="text-xs font-bold uppercase tracking-widest" style={{ color:"#D4AF37" }}>Customer Success Stories</span>
-          <h2 className="text-4xl md:text-5xl font-black mt-3 mb-4" style={{ color: T.text1 }}>Real Companies. Real Revenue.</h2>
-          <p className="text-lg max-w-xl mx-auto" style={{ color: T.text2 }}>See how revenue teams use Maxness to close more deals, retain more customers, and grow faster.</p>
-        </FadeIn>
-
-        {/* Featured Case Study */}
-        <FadeIn className="mb-8">
-          <div className="relative rounded-3xl overflow-hidden"
-            style={{ background: dark ? "linear-gradient(135deg,#0d1424,#080c14)" : "linear-gradient(135deg,#ffffff,#f8f6f1)", border:"1px solid rgba(212,175,55,0.2)", boxShadow: dark ? "0 32px 80px rgba(0,0,0,0.5)" : "0 24px 60px rgba(0,0,0,0.08)" }}>
-            <div className="absolute top-0 right-0 w-64 h-64 rounded-full blur-[100px] pointer-events-none"
-              style={{ background:"radial-gradient(circle,rgba(212,175,55,0.15),transparent 70%)" }} />
-            <div className="grid md:grid-cols-2 gap-0">
-              <div className="p-10 md:p-12">
-                <div className="flex items-center gap-2 mb-6">
-                  <span className="px-3 py-1 rounded-full text-[11px] font-black" style={{ background:"rgba(212,175,55,0.15)", color:"#D4AF37", border:"1px solid rgba(212,175,55,0.3)" }}>FEATURED CASE STUDY</span>
-                </div>
-                <h3 className="text-2xl md:text-3xl font-black mb-4" style={{ color: T.text1 }}>
-                  "We 3× our pipeline in 90 days. Maxness is the only platform we'll ever need."
-                </h3>
-                <p className="text-sm leading-relaxed mb-8" style={{ color: T.text2 }}>
-                  GrowthBridge had 30+ sales reps using 6 different tools — Sheets, HubSpot, WhatsApp personal phones, and manual email. After migrating to Maxness, their pipeline became visible, automations replaced 40% of manual work, and deal close time dropped from 28 days to 17.
-                </p>
-                <div className="flex items-center gap-4 mb-8">
-                  <img src="https://images.unsplash.com/photo-1560250097-0b93528c311a?w=56&h=56&fit=crop&q=80"
-                    alt="Marcus Williams" className="w-14 h-14 rounded-2xl object-cover flex-shrink-0"
-                    style={{ outline:"2px solid rgba(212,175,55,0.3)" }} />
-                  <div>
-                    <p className="text-sm font-black" style={{ color: T.text1 }}>Marcus Williams</p>
-                    <p className="text-xs" style={{ color: T.text2 }}>CEO, GrowthBridge · 32 reps · Series A</p>
-                    <div className="flex gap-0.5 mt-1">{[1,2,3,4,5].map(j=><Star key={j} size={11} className="fill-amber-400" style={{ color:"#D4AF37" }}/>)}</div>
-                  </div>
-                </div>
-                <motion.button whileHover={{ scale:1.03 }} whileTap={{ scale:0.97 }}
-                  onClick={onGetStarted}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-black text-black"
-                  style={{ background: goldGrad, boxShadow:"0 4px 20px rgba(212,175,55,0.35)" }}>
-                  Read Full Story <ArrowRight size={14} />
-                </motion.button>
-              </div>
-              {/* Metrics panel */}
-              <div className="p-10 md:p-12 border-t md:border-t-0 md:border-l flex flex-col justify-center gap-6"
-                style={{ borderColor:"rgba(212,175,55,0.12)" }}>
-                <p className="text-xs font-bold uppercase tracking-widest mb-2" style={{ color:"#D4AF37" }}>Results After 90 Days</p>
-                {[
-                  { metric:"3.2×",  label:"Pipeline Growth",        sub:"From $980K to $3.1M",        color:"#D4AF37" },
-                  { metric:"39%",   label:"Faster Deal Closing",     sub:"28 days → 17 days avg",      color:"#00A86B" },
-                  { metric:"94%",   label:"Customer Retention",      sub:"Up from 71% previous year",  color:"#3b82f6" },
-                  { metric:"$180K", label:"Revenue Saved (Churn)",   sub:"AI caught at-risk account",  color:"#8b5cf6" },
-                ].map(r => (
-                  <div key={r.label} className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0"
-                      style={{ background: r.color + "15", border:`1px solid ${r.color}25` }}>
-                      <span className="text-lg font-black" style={{ color: r.color }}>{r.metric}</span>
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold" style={{ color: T.text1 }}>{r.label}</p>
-                      <p className="text-xs" style={{ color: T.text2 }}>{r.sub}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </FadeIn>
-
-        {/* 3 smaller case study cards */}
-        <div className="grid md:grid-cols-3 gap-5">
-          {[
-            { name:"Sarah Chen",  role:"VP Sales, TechFlow Inc",    img:"https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=64&h=64&fit=crop&q=80", company:"TechFlow Inc", metric:"40%", metricLabel:"Faster closings", color:"#00A86B", quote:"Our pipeline is 3× larger. The revenue intelligence paid for itself in week one.", industry:"B2B SaaS · 25 reps" },
-            { name:"Priya Patel", role:"Head of Revenue, CloudScale",img:"https://images.unsplash.com/photo-1580489944761-15a19d654956?w=64&h=64&fit=crop&q=80", company:"CloudScale",  metric:"$180K",metricLabel:"Churn prevented",  color:"#8b5cf6", quote:"The churn risk AI caught our biggest account 2 weeks before we would have noticed.", industry:"Cloud Infrastructure · 15 reps" },
-            { name:"James Okafor",role:"CEO, RetailPro",             img:"https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=64&h=64&fit=crop&q=80", company:"RetailPro",   metric:"2.8×", metricLabel:"WhatsApp ROI",   color:WHATSAPP_GREEN, quote:"WhatsApp CRM changed everything. 95% open rates vs 22% on email. Night and day.", industry:"Retail Technology · 40 reps" },
-          ].map((c, i) => (
-            <FadeIn key={c.name} delay={i*0.1}>
-              <motion.div whileHover={{ y:-5 }} transition={{ duration:0.2 }}
-                className="rounded-2xl p-6 transition-all h-full flex flex-col"
-                style={{ border:`1px solid ${T.cardBorder}`, background: T.cardBg }}
-                onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = c.color + "44"; el.style.background = c.color + "06"; }}
-                onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = T.cardBorder; el.style.background = T.cardBg; }}>
-                {/* Metric highlight */}
-                <div className="flex items-center justify-between mb-5">
-                  <div className="px-3 py-1.5 rounded-xl" style={{ background: c.color + "15", border:`1px solid ${c.color}25` }}>
-                    <span className="text-xl font-black" style={{ color: c.color }}>{c.metric}</span>
-                    <span className="text-[10px] ml-1.5 font-semibold" style={{ color: c.color }}>{c.metricLabel}</span>
-                  </div>
-                  <div className="flex gap-0.5">{[1,2,3,4,5].map(j=><Star key={j} size={11} className="fill-amber-400" style={{ color:"#D4AF37" }}/>)}</div>
-                </div>
-                <p className="text-sm leading-relaxed flex-1 mb-6" style={{ color: T.text2 }}>"{c.quote}"</p>
-                <div className="flex items-center gap-3 pt-4" style={{ borderTop:`1px solid ${T.cardBorder}` }}>
-                  <img src={c.img} alt={c.name} className="w-10 h-10 rounded-xl object-cover flex-shrink-0"
-                    style={{ outline:`2px solid ${c.color}33` }}
-                    onError={e => { const img = e.target as HTMLImageElement; img.style.display="none"; }} />
-                  <div>
-                    <p className="text-xs font-bold" style={{ color: T.text1 }}>{c.name}</p>
-                    <p className="text-[10px]" style={{ color: T.text3 }}>{c.industry}</p>
-                  </div>
-                </div>
-              </motion.div>
-            </FadeIn>
-          ))}
-        </div>
-
-        {/* Global stats bar */}
-        <FadeIn className="mt-12">
-          <div className="rounded-2xl p-8 grid grid-cols-2 md:grid-cols-4 gap-6 text-center"
-            style={{ background: dark ? "rgba(212,175,55,0.04)" : "rgba(212,175,55,0.06)", border:"1px solid rgba(212,175,55,0.15)" }}>
-            {[["2,400+","Companies worldwide"],["$2.8B+","Revenue processed"],["94%","Avg retention rate"],["4.9★","Customer satisfaction"]].map(([val,label]) => (
-              <div key={label}>
-                <p className="text-3xl font-black mb-1" style={{ background: goldGrad, WebkitBackgroundClip:"text", WebkitTextFillColor:"transparent" }}>{val}</p>
-                <p className="text-xs" style={{ color: T.text2 }}>{label}</p>
-              </div>
-            ))}
-          </div>
-        </FadeIn>
-      </section>
-
       {/* ── COMMUNICATION HUB ─────────────────────────────────── */}
       <section className="py-28 max-w-7xl mx-auto px-6">
         <FadeIn className="text-center mb-14">
@@ -977,8 +854,8 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
         <div className="max-w-7xl mx-auto px-6">
           <FadeIn className="text-center mb-14">
             <span className="text-xs font-bold uppercase tracking-widest" style={{ color:"#D4AF37" }}>Enterprise Trust</span>
-            <h2 className="text-4xl md:text-5xl font-black mt-3 mb-4" style={{ color: T.text1 }}>Built for Enterprise Security</h2>
-            <p className="text-lg max-w-xl mx-auto" style={{ color: T.text2 }}>Bank-grade security, compliance certifications, and 99.99% uptime SLA — so your data is always safe.</p>
+            <h2 className="text-4xl md:text-5xl font-black mt-3 mb-4" style={{ color: T.text1 }}>Built Secure by Design</h2>
+            <p className="text-lg max-w-xl mx-auto" style={{ color: T.text2 }}>Access control, encryption in transit and audit logging are built in — your customer data stays protected.</p>
           </FadeIn>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-10">
             {securityBadges.map((b, i) => {
@@ -1001,23 +878,6 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
               );
             })}
           </div>
-          <FadeIn>
-            <div className="rounded-2xl p-8 text-center"
-              style={{ background: dark ? "rgba(0,132,61,0.05)" : "rgba(0,132,61,0.04)", border:"1px solid rgba(0,132,61,0.15)" }}>
-              <p className="text-5xl font-black mb-1" style={{ color:"#00A86B" }}>99.99%</p>
-              <p className="text-sm font-semibold mb-1" style={{ color: T.text1 }}>Uptime SLA — Last 12 Months</p>
-              <p className="text-xs mb-5" style={{ color: T.text2 }}>Monitored 24/7 across 6 global regions</p>
-              <div className="flex justify-center gap-1">
-                {[32,28,30,32,31,29,32,30,28,32,31,30,29,32,28,30,32,31,29,28,30,32,4,32,31,30,32,28,29,31,30,32,31,28,30,29,32,31,30,28,32,31,29,30,32,28,31,30,29,32,31,28].map((h,i) => (
-                  <motion.div key={i} initial={{ scaleY:0 }} animate={{ scaleY:1 }}
-                    transition={{ delay:0.5+i*0.01 }}
-                    className="w-1.5 rounded-full origin-bottom"
-                    style={{ height:`${h}px`, background: h < 10 ? "rgba(245,158,11,0.7)" : "#00843D", opacity:0.85 }} />
-                ))}
-              </div>
-              <p className="text-[10px] mt-3" style={{ color: T.text3 }}>Weekly uptime — past 12 months. One minor incident in week 23.</p>
-            </div>
-          </FadeIn>
         </div>
       </section>
 
@@ -1039,7 +899,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
                 <span style={{ background:"linear-gradient(90deg,#D4AF37,#F5C842)", WebkitBackgroundClip:"text", WebkitTextFillColor:"transparent" }}>Never Stops Growing.</span>
               </h2>
               <p className="text-lg max-w-lg mx-auto mb-12" style={{ color: T.text2 }}>
-                Join 2,400+ companies that close more deals, in less time, with less effort.
+                Find leads, follow up automatically and close more deals — in less time, with less effort.
               </p>
               <motion.button whileHover={{ scale:1.07, boxShadow:"0 0 60px rgba(212,175,55,0.55)" }} whileTap={{ scale:0.97 }}
                 onClick={onGetStarted}
@@ -1068,10 +928,25 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
                   onMouseLeave={e => (e.currentTarget.style.color = T.text3)}>{l}</Link>
               ))}
             </div>
-            <p className="text-xs" style={{ color: T.text3 }}>© 2025 Maxness · FreedomWithAI</p>
+            <p className="text-xs" style={{ color: T.text3 }}>{COPYRIGHT}</p>
           </div>
         </div>
       </footer>
+
+      {/* ── WhatsApp click-to-chat (only when a number is configured) ── */}
+      {whatsappLink() && (
+        <a
+          href={whatsappLink("Hi, I'd like to know more about your software and services.") ?? "#"}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Chat with us on WhatsApp"
+          onClick={() => kvlAnalytics.track("whatsapp_click", { source: "landing_fab" })}
+          className="fixed z-50 right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] w-14 h-14 rounded-full flex items-center justify-center shadow-xl transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
+          style={{ background: "#25D366" }}
+        >
+          <MessageCircle size={26} className="text-white" aria-hidden="true" />
+        </a>
+      )}
 
       {/* ── VIDEO MODAL ───────────────────────────────────────── */}
       <AnimatePresence>
@@ -1159,7 +1034,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
                       { key:"company", placeholder:"Company Name",       type:"text",  required:false },
                     ].map(f => (
                       <input key={f.key} type={f.type} placeholder={f.placeholder} required={f.required}
-                        value={(demoForm as any)[f.key]}
+                        value={demoForm[f.key as keyof typeof demoForm]}
                         onChange={e => setDemoForm(p => ({ ...p, [f.key]: e.target.value }))}
                         className="w-full px-4 py-3 rounded-xl text-sm outline-none transition-all"
                         style={{ background: dark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)", border:`1px solid ${dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.1)"}`, color: T.text1 }} />
@@ -1192,7 +1067,7 @@ export default function LandingPage({ onGetStarted }: LandingPageProps) {
                     <Check size={28} style={{ color:"#00A86B" }} />
                   </motion.div>
                   <h3 className="text-xl font-black mb-2" style={{ color: T.text1 }}>Demo Booked!</h3>
-                  <p className="text-sm mb-6" style={{ color: T.text2 }}>We'll confirm your slot at <strong>{demoForm.email}</strong> within 2 hours.</p>
+                  <p className="text-sm mb-6" style={{ color: T.text2 }}>We&apos;ll confirm your slot at <strong>{demoForm.email}</strong> within 2 hours.</p>
                   <motion.button whileHover={{ scale:1.03 }} onClick={() => { setDemoOpen(false); setDemoSent(false); setDemoForm({ name:"", email:"", company:"", time:"" }); onGetStarted(); }}
                     className="px-8 py-3 rounded-xl text-sm font-black text-black"
                     style={{ background:"linear-gradient(135deg,#D4AF37,#F5C842)" }}>

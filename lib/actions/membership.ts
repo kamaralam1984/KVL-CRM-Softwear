@@ -3,7 +3,7 @@
 // the subscribe flow that ties a customer to a tier via Razorpay Subscriptions.
 
 import { getDb } from "@/lib/db";
-import { assertCan } from "@/lib/security/requireAction";
+import { assertCan, requirePermission } from "@/lib/security/requireAction";
 import { DEFAULT_SITE_ID } from "@/lib/sites/store";
 import { createRazorpayPlan, createRazorpaySubscription } from "@/lib/payments/razorpay";
 
@@ -125,6 +125,7 @@ export async function subscribeToMembership(
 }
 
 export async function getActiveMembershipForCustomer(customerId: number): Promise<{ tierId: string } | null> {
+  await requirePermission("membership", "read");
   try {
     const db = getDb();
     const { data } = await db.from("memberships").select("tier_id").eq("customer_id", customerId).eq("status", "active").maybeSingle();
@@ -137,6 +138,7 @@ export async function getActiveMembershipForCustomer(customerId: number): Promis
 
 // Public — checked by app/member/[tierSlug]/page.tsx before rendering gated content.
 export async function getCourseContentForTier(tierId: string | null): Promise<CourseContentItem[]> {
+  await requirePermission("membership", "read");
   try {
     const db = getDb();
     let q = db.from("course_content").select("*").order("sort_order", { ascending: true });
@@ -171,6 +173,7 @@ export async function addCourseContent(
 // Webhook targets (subscription.charged/cancelled) — called from the
 // extended Razorpay webhook route, mirroring markOrderPaidByProviderRef.
 export async function markMembershipCharged(subscriptionId: string): Promise<void> {
+  await requirePermission("membership", "update");
   try {
     const db = getDb();
     await db.from("memberships").update({ status: "active" }).eq("razorpay_subscription_id", subscriptionId);
@@ -180,6 +183,7 @@ export async function markMembershipCharged(subscriptionId: string): Promise<voi
 }
 
 export async function markMembershipCancelled(subscriptionId: string): Promise<void> {
+  await requirePermission("membership", "update");
   try {
     const db = getDb();
     await db.from("memberships").update({ status: "cancelled" }).eq("razorpay_subscription_id", subscriptionId);

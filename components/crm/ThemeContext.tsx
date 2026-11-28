@@ -19,7 +19,8 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function readInitialTheme(): boolean {
+/** Saved theme (true = dark, the default). Returns the default on the server. */
+export function readInitialTheme(): boolean {
   if (typeof window === "undefined") return true;
   try {
     const saved = localStorage.getItem(THEME_KEY);

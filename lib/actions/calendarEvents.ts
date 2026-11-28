@@ -1,5 +1,6 @@
 "use server";
 import { getDb } from "@/lib/db";
+import { requirePermission } from "@/lib/security/requireAction";
 
 export type CalendarEvent = {
   id: number;
@@ -17,6 +18,7 @@ export type CalendarEvent = {
 };
 
 export async function getEvents(): Promise<CalendarEvent[]> {
+  await requirePermission("calendar", "read");
   const db = getDb();
   const { data, error } = await db
     .from("calendar_events")
@@ -28,6 +30,7 @@ export async function getEvents(): Promise<CalendarEvent[]> {
 }
 
 export async function createEvent(event: Omit<CalendarEvent, "id">): Promise<CalendarEvent> {
+  await requirePermission("calendar", "create");
   const db = getDb();
   const { data, error } = await db
     .from("calendar_events")
@@ -39,6 +42,7 @@ export async function createEvent(event: Omit<CalendarEvent, "id">): Promise<Cal
 }
 
 export async function updateEvent(id: number, patch: Partial<CalendarEvent>): Promise<CalendarEvent> {
+  await requirePermission("calendar", "update");
   const db = getDb();
   const { data, error } = await db
     .from("calendar_events")
@@ -51,6 +55,7 @@ export async function updateEvent(id: number, patch: Partial<CalendarEvent>): Pr
 }
 
 export async function deleteEvent(id: number): Promise<void> {
+  await requirePermission("calendar", "delete");
   const db = getDb();
   const { error } = await db.from("calendar_events").delete().eq("id", id);
   if (error) throw new Error(error.message);

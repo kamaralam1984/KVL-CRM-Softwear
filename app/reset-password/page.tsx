@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { resetPassword } from "@/lib/auth/client";
 
 export default function ResetPasswordPage() {
@@ -34,6 +35,7 @@ export default function ResetPasswordPage() {
   const box: React.CSSProperties = { maxWidth: 400, margin: "12vh auto", padding: 28, borderRadius: 16, background: "#fff", boxShadow: "0 8px 30px rgba(0,0,0,.1)", fontFamily: "system-ui, sans-serif" };
   const input: React.CSSProperties = { width: "100%", padding: "10px 12px", margin: "6px 0 14px", borderRadius: 8, border: "1px solid #ddd", fontSize: 15, boxSizing: "border-box" };
   const btn: React.CSSProperties = { width: "100%", padding: 12, borderRadius: 8, border: 0, background: "#D4AF37", color: "#fff", fontWeight: 600, fontSize: 15, cursor: "pointer" };
+  const linkBtn: React.CSSProperties = { ...btn, display: "block", boxSizing: "border-box", textAlign: "center", textDecoration: "none" };
 
   return (
     <main style={{ minHeight: "100vh", background: "#faf8f0" }}>
@@ -42,12 +44,12 @@ export default function ResetPasswordPage() {
         {done ? (
           <>
             <p>Password updated. You can now sign in with your new password.</p>
-            <a href="/"><button style={btn}>Go to Sign In</button></a>
+            <Link href="/" style={linkBtn}>Go to Sign In</Link>
           </>
         ) : expired ? (
           <>
             <p>This reset link is invalid or has expired. Please request a new one from the Sign In page.</p>
-            <a href="/"><button style={btn}>Back to Sign In</button></a>
+            <Link href="/" style={linkBtn}>Back to Sign In</Link>
           </>
         ) : !ready ? (
           <p>Checking your reset link…</p>

@@ -274,7 +274,7 @@ export const DEFAULT_WHITE_LABEL: WhiteLabelConfig = {
   website:      "kvlcrm.com",
   address:      "",
   phone:        "",
-  footerText:   "© 2025 Maxness · FreedomWithAI. All rights reserved.",
+  footerText:   "© Maxness. All rights reserved.",
   logoUrl:      "",
 };
 

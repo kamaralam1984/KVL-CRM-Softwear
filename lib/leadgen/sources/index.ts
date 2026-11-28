@@ -21,6 +21,7 @@ import { fetchGoogleNewsLeads } from "./googleNews";
 import { fetchCompanyWebsiteLeads } from "./companyWebsite";
 import { fetchFormSubmissionLeads } from "./formSubmission";
 import { fetchWebinarRegistrationLeads } from "./webinarRegistration";
+import { fetchOpenStreetMapLeads } from "./openStreetMap";
 
 export type SourceFn = (query: string, limit: number) => Promise<RawLead[]>;
 
@@ -45,6 +46,7 @@ export const SOURCES: Partial<Record<LeadSource, SourceFn>> = {
   company_website: fetchCompanyWebsiteLeads,
   form_submission: fetchFormSubmissionLeads,
   webinar_registration: fetchWebinarRegistrationLeads,
+  openstreetmap: fetchOpenStreetMapLeads, // free, no key
 };
 
 // Import-based sources (csv_import, manual_import, api_import) are handled by

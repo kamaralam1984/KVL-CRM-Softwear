@@ -6,8 +6,10 @@
 // upsell/downsell offer, the literal GHL "one-click upsell funnel" pattern.
 
 import { getDb } from "@/lib/db";
+import { requirePermission } from "@/lib/security/requireAction";
 
 export async function getNextFunnelStepUrl(funnelId: string, currentStepOrder: number): Promise<string | null> {
+  await requirePermission("commerce", "read");
   try {
     const db = getDb();
     const { data: step, error } = await db
@@ -29,6 +31,7 @@ export async function getNextFunnelStepUrl(funnelId: string, currentStepOrder: n
 }
 
 export async function getFunnelSteps(funnelId: string): Promise<{ id: string; stepOrder: number; stepType: string; pageId: number | null }[]> {
+  await requirePermission("commerce", "read");
   try {
     const db = getDb();
     const { data, error } = await db
