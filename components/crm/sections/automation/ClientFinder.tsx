@@ -115,10 +115,26 @@ export default function ClientFinder() {
       const res = await fetch("/api/leadgen/run", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ outreach: "configured" }),
+        body: JSON.stringify({ outreach: "configured", background: true }),
       });
-      const data = (await res.json()) as RunResult;
+      const data = (await res.json().catch(() => ({}))) as RunResult & { started?: boolean };
       if (!res.ok || data.ok === false) throw new Error(data.error || `Run failed (${res.status})`);
+      if (data.started) {
+        setNotice({ kind: "ok", text: `Started — searching ${snap?.todaysSearches.length ?? 0} area/business combinations. This takes a few minutes; the result appears under Recent runs.` });
+        // Poll the history until the new run is logged (up to ~10 minutes).
+        const before = snap?.runs[0]?.id ?? 0;
+        for (let i = 0; i < 40; i++) {
+          await new Promise((r) => setTimeout(r, 15_000));
+          const s = await getClientFinder(getAccessToken()).catch(() => null);
+          if (s) setSnap(s);
+          const latest = s?.runs[0];
+          if (latest && latest.id !== before) {
+            setNotice({ kind: "ok", text: `Done — found ${latest.sourced} businesses · ${latest.saved} new leads saved · ${latest.outreach} outreach actions.` });
+            break;
+          }
+        }
+        return;
+      }
       const sent = (data.outreach ?? []).filter((o) => o.channel === "email" && o.status === "sent").length;
       const tasks = (data.outreach ?? []).filter((o) => o.status === "task_created").length;
       setNotice({ kind: "ok", text: `Found ${data.sourced ?? 0} businesses · ${data.saved ?? 0} new leads saved · ${sent} emails sent · ${tasks} call tasks.` });
@@ -268,7 +284,7 @@ export default function ClientFinder() {
                 <textarea id="cf-offer" rows={2} className={input} value={form.offer} onChange={(e) => set("offer", e.target.value)} />
               </Field>
               <Field id="cf-cal" label="Booking link (optional)" error={errors.calendarLink}>
-                <input id="cf-cal" type="url" inputMode="url" className={input} placeholder="https://calendly.com/…" value={form.calendarLink}
+                <input id="cf-cal" type="url" inputMode="url" autoComplete="off" className={input} placeholder="https://calendly.com/…" value={form.calendarLink}
                   onChange={(e) => set("calendarLink", e.target.value)} aria-invalid={Boolean(errors.calendarLink)} />
               </Field>
             </Card>
@@ -279,7 +295,7 @@ export default function ClientFinder() {
               </p>
               {!snap.canStoreSecrets && <p className="text-[10px] text-amber-300">The server has no encryption key (AUTH_JWT_SECRET), so an API key can&apos;t be saved yet.</p>}
               <Field id="cf-key" label="Resend API key">
-                <input id="cf-key" type="password" autoComplete="off" className={input} placeholder="re_…" value={form.resendApiKey}
+                <input id="cf-key" type="text" autoComplete="off" spellCheck={false} data-1p-ignore data-lpignore="true" style={{ WebkitTextSecurity: "disc" } as React.CSSProperties} className={input} placeholder="re_…" value={form.resendApiKey}
                   onChange={(e) => set("resendApiKey", e.target.value)} />
               </Field>
               <Field id="cf-from" label="From" error={errors.fromEmail} hint="e.g. KVL Business Solutions <hello@kvlbusinesssolutions.com>">

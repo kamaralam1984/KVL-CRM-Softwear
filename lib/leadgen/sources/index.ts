@@ -60,16 +60,24 @@ export async function fetchFromSources(
   plans: SourcePlan[],
   perQueryLimit = 20,
 ): Promise<RawLead[]> {
-  const tasks: Promise<RawLead[]>[] = [];
+  const jobs: (() => Promise<RawLead[]>)[] = [];
   for (const plan of plans) {
     const fn = SOURCES[plan.source];
     if (!fn) continue;
     // web_form ignores queries — pull once.
     const queries = plan.queries.length ? plan.queries : [""];
-    for (const q of queries) tasks.push(safe(fn, q, perQueryLimit));
+    for (const q of queries) jobs.push(() => safe(fn, q, perQueryLimit));
   }
-  return (await Promise.all(tasks)).flat();
+  // A few at a time: the free map servers (Overpass/Nominatim) throttle or ban an IP that
+  // fires many searches at once, and the daily Client Finder run can carry 20–30 of them.
+  const out: RawLead[][] = new Array(jobs.length);
+  let next = 0;
+  const worker = async () => { while (next < jobs.length) { const i = next++; out[i] = await jobs[i](); } };
+  await Promise.all(Array.from({ length: Math.min(SOURCE_CONCURRENCY, jobs.length) }, worker));
+  return out.flat();
 }
+
+const SOURCE_CONCURRENCY = 3;
 
 async function safe(fn: SourceFn, q: string, limit: number): Promise<RawLead[]> {
   try {

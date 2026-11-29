@@ -77,7 +77,8 @@ export async function POST(req: NextRequest) {
     if (body.scheduled === true && !enabled) {
       return NextResponse.json({ ok: true, skipped: "Client Finder is switched off" });
     }
-    const { scheduled, ...overrides } = body;
+    const { scheduled, background: _bg, ...overrides } = body;
+    void _bg;
     config = { ...base, ...(overrides as Partial<PipelineConfig>), trigger: scheduled === true ? "daily" : "cron" };
   } else {
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : undefined;
@@ -99,6 +100,14 @@ export async function POST(req: NextRequest) {
       outreach: base.outreach ? { ...base.outreach, channels: full ? base.outreach.channels : ["call"] } : undefined,
       trigger: full ? "manual" : "button",
     };
+  }
+
+  // "Run now" from the CRM can take several minutes (many searches + website checks) — longer
+  // than the reverse proxy keeps a request open. With {"background": true} the run continues on
+  // the server and its result lands in the run history (Automation ▸ Client Finder).
+  if (body.background === true && process.env.VERCEL !== "1") {
+    runLeadGenPipeline(config).catch((err) => console.error("[leadgen] background run failed:", err));
+    return NextResponse.json({ ok: true, started: true }, { status: 202 });
   }
 
   try {
