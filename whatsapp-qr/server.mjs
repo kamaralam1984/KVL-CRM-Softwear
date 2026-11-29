@@ -103,7 +103,9 @@ async function start() {
   sock = makeWASocket({
     auth, version, browser: Browsers.macOS("Desktop"), logger: pino({ level: process.env.WHATSAPP_QR_BAILEYS_LOG || "silent" }), markOnlineOnConnect: false,
     // Monitoring lines ask the phone for its full chat history when they are (re)linked, like WhatsApp Web does.
-    syncFullHistory: IMPORT_HISTORY, ...(IMPORT_HISTORY ? { shouldSyncHistoryMessage: () => true } : {}),
+    // Only on a FRESH link: changing this flag on an already-linked session makes WhatsApp drop the connection (428).
+    ...(IMPORT_HISTORY && !auth.creds?.registered && !auth.creds?.me ? { syncFullHistory: true } : { syncFullHistory: false }),
+    ...(IMPORT_HISTORY ? { shouldSyncHistoryMessage: () => true } : {}),
   });
   sock.ev.on("creds.update", saveCreds);
 
