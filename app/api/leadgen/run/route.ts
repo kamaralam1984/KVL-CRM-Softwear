@@ -20,6 +20,7 @@ import { runLeadGenPipeline, type PipelineConfig } from "@/lib/leadgen/pipeline"
 import { requireAuth } from "@/lib/security/session";
 import { can } from "@/lib/security/rbac";
 import { loadClientFinder, allSearches, todaysSearches } from "@/lib/leadgen/clientFinder";
+import { getDb } from "@/lib/db";
 
 // AI scoring + sourcing can take a while — give it room (Vercel caps this).
 export const maxDuration = 60;
@@ -74,12 +75,19 @@ export async function POST(req: NextRequest) {
   const { config: base, enabled } = await defaults();
   let config: PipelineConfig;
   if (isCron || devOpen) {
-    if (body.scheduled === true && !enabled) {
+    // A scheduler calls with {"scheduled": true} (VPS crontab) or by GET (vercel.json crons).
+    const scheduled = body.scheduled === true || req.method === "GET";
+    if (scheduled && !enabled) {
       return NextResponse.json({ ok: true, skipped: "Client Finder is switched off" });
     }
-    const { scheduled, background: _bg, ...overrides } = body;
-    void _bg;
-    config = { ...base, ...(overrides as Partial<PipelineConfig>), trigger: scheduled === true ? "daily" : "cron" };
+    // Once per day, however many schedulers point here — a second run would message the
+    // same day's businesses again.
+    if (scheduled && (await ranToday())) {
+      return NextResponse.json({ ok: true, skipped: "Already ran today" });
+    }
+    const { scheduled: _s, background: _bg, ...overrides } = body;
+    void _s; void _bg;
+    config = { ...base, ...(overrides as Partial<PipelineConfig>), trigger: scheduled ? "daily" : "cron" };
   } else {
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : undefined;
     const session = await requireAuth(token);
@@ -122,7 +130,24 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// Allow a quick manual GET trigger in the browser during development.
+/** Whether a scheduled ("daily") run has already been logged today (UTC). Fails open to false. */
+async function ranToday(): Promise<boolean> {
+  try {
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    const { data } = await getDb()
+      .from("leadgen_runs")
+      .select("id")
+      .eq("trigger", "daily")
+      .gte("ran_at", start.toISOString())
+      .limit(1);
+    return (data ?? []).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+// GET: Vercel cron (scheduled) or a quick manual trigger in local development.
 export async function GET(req: NextRequest) {
   return POST(req);
 }
