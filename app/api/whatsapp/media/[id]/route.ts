@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { verifyMediaSig } from "@/lib/whatsapp/media";
+import { parseRange } from "@/lib/http/range";
 
 export const dynamic = "force-dynamic";
 
@@ -19,13 +20,22 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const mime = String(data.mime || "application/octet-stream");
   const safe = INLINE.test(mime);
   const name = String(data.filename || "attachment").replace(/[^\w.\- ]/g, "_");
-  return new NextResponse(Buffer.from(String(data.data_b64), "base64"), {
-    headers: {
-      "Content-Type": safe ? mime : "application/octet-stream",
-      "Content-Disposition": `${safe ? "inline" : "attachment"}; filename="${name}"`,
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "sandbox; default-src 'none'",
-      "Cache-Control": "private, max-age=86400",
-    },
-  });
+  const buf = Buffer.from(String(data.data_b64), "base64");
+  const headers: Record<string, string> = {
+    "Content-Type": safe ? mime : "application/octet-stream",
+    "Content-Disposition": `${safe ? "inline" : "attachment"}; filename="${name}"`,
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+    "Cache-Control": "private, max-age=86400",
+    "Accept-Ranges": "bytes",
+  };
+  // Byte ranges: Safari / iOS only play <video>/<audio> when the server answers Range requests with 206.
+  const range = parseRange(req.headers.get("range"), buf.length);
+  if (range === "invalid") return new NextResponse(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${buf.length}` } });
+  if (range) {
+    const [start, end] = range;
+    return new NextResponse(buf.subarray(start, end + 1), { status: 206, headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${buf.length}`, "Content-Length": String(end - start + 1) } });
+  }
+  return new NextResponse(buf, { headers: { ...headers, "Content-Length": String(buf.length) } });
 }
+

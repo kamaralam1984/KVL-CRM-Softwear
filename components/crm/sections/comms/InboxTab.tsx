@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, AlertTriangle, Paperclip, Zap, Trash2, Ban } from "lucide-react";
-import { getInbox, getThread, sendHumanMessage, assignConversationTo, listTeamNames, listTemplates, getWaLineNumbers, deletableForEveryone, deleteMessage, deleteConversation, type WaLineInfo } from "@/lib/actions/comms";
+import { Check, CheckCheck, AlertTriangle, Paperclip, Zap, Trash2, Ban, History } from "lucide-react";
+import { getInbox, getThread, sendHumanMessage, assignConversationTo, listTeamNames, listTemplates, getWaLineNumbers, deletableForEveryone, deleteMessage, deleteConversation, requestChatHistory, type WaLineInfo } from "@/lib/actions/comms";
 import { Btn, Badge, inputCls, fmt, token, useLoad, s, type Row } from "./ui";
 
 const Tick = ({ status }: { status: string }) =>
@@ -78,6 +78,18 @@ export default function InboxTab() {
       if (r.ok) { setConfirmMsg(null); setThread(await getThread(s(active.id), token())); setForEveryone((f) => f.filter((x) => x !== id)); }
     } finally { setDeleting(false); }
   };
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const loadHistory = async () => {
+    if (loadingHistory || !active) return;
+    setLoadingHistory(true);
+    const id = s(active.id);
+    try {
+      const r = await requestChatHistory(id, token());
+      if (!r.ok) { setNote(r.error ?? "Couldn't load the history."); return; }
+      setNote("History requested from the phone — older messages (both sides) appear here within a minute.");
+      for (const wait of [8_000, 20_000, 45_000]) setTimeout(() => { getThread(id, token()).then((rows) => setThread((prev) => (rows.length !== prev.length ? rows : prev))).catch(() => {}); }, wait);
+    } finally { setLoadingHistory(false); }
+  };
   const removeChat = async () => {
     if (deleting || !active) return;
     setDeleting(true);
@@ -148,7 +160,12 @@ export default function InboxTab() {
             {multi && lineOf(active) > 0 && (lines.find((l) => l.line === lineOf(active))?.receiveOnly
               ? <span className="text-[10px] text-amber-300/90" title="The CRM never sends from this number — replies go out from your sending number">on {numberLabel(lineOf(active))} · receive-only{(() => { const out = lines.find((l) => !l.receiveOnly && l.state === "open" && l.number); return out ? ` · replies from ${numberLabel(out.line)}` : ""; })()}</span>
               : <span className="text-[10px] text-emerald-400/80" title="Replies go out from this number">via {numberLabel(lineOf(active))}</span>)}
-            <select className="ml-auto bg-[#0a1628] border border-white/[0.08] rounded-md text-[10px] text-slate-300 px-2 py-1" value={s(active.assigned_to)}
+            {lines.find((l) => l.line === lineOf(active))?.receiveOnly && (
+              <button type="button" onClick={loadHistory} disabled={loadingHistory} title="Fetch this chat's older messages (both sides) from the phone — nothing is sent to the customer"
+                className="ml-auto min-h-[32px] px-2.5 rounded-lg border border-[#c9a84c]/40 text-[10px] text-[#e6c870] hover:bg-[#c9a84c]/10 disabled:opacity-50 flex items-center gap-1">
+                <History size={12} aria-hidden />{loadingHistory ? "Requesting…" : "Load full history"}</button>
+            )}
+            <select className={`${lines.find((l) => l.line === lineOf(active))?.receiveOnly ? "" : "ml-auto "}bg-[#0a1628] border border-white/[0.08] rounded-md text-[10px] text-slate-300 px-2 py-1`} value={s(active.assigned_to)}
               onChange={async (e) => { await assignConversationTo(s(active.id), e.target.value, token()); setActive({ ...active, assigned_to: e.target.value }); reloadConvs(); }}>
               <option value="">Unassigned</option>{team.map((t) => <option key={t}>{t}</option>)}
             </select>

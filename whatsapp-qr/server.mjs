@@ -6,6 +6,7 @@
 //   GET  /status             → { state: "open"|"connecting"|"qr"|"closed", sentToday, ... }   (Bearer)
 //   POST /send {to, body}    → queue a message (Bearer)  — human-like pacing + daily cap
 //   POST /delete {to, id}    → delete one of our own sent messages for everyone (Bearer)
+//   POST /history {to,id,fromMe,ts} → ask the phone for older messages of a chat (receive-only lines) (Bearer)
 //   POST /logout             → unlink the number (Bearer)
 //   inbound messages         → POST <CRM_URL>/api/whatsapp/qr/inbound (Bearer)
 //
@@ -61,13 +62,13 @@ const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.
 const authed = (req, url) => same(req.headers.authorization || "", `Bearer ${SECRET}`) || same(url.searchParams.get("key") || "", SECRET);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function forwardInbound(from, body, id, media, fromMe = false) {
+async function forwardInbound(from, body, id, media, fromMe = false, extra = {}) {
   if (!CRM_URL) return log.warn("CRM_URL not set — inbound message not forwarded");
   try {
     const res = await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, {
       method: "POST",
       headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, body, id, media, line: LINE, ...(fromMe ? { fromMe: true } : {}) }),
+      body: JSON.stringify({ from, body, id, media, line: LINE, ...(fromMe ? { fromMe: true } : {}), ...extra }),
     });
     if (!res.ok) log.error({ status: res.status }, "CRM rejected inbound message");
   } catch (err) { log.error({ err: String(err) }, "forwarding inbound failed"); }
@@ -139,38 +140,66 @@ async function start() {
 
   sock.ev.on("messages.upsert", ({ messages, type }) => {
     if (type !== "notify") return;
-    for (const m of messages) {
-      if (!m.message) continue;
-      // fromMe + "notify" = typed on the phone (or another linked device) — mirror it into the CRM chat.
-      // Messages this service sent itself arrive as "append", and their ids are remembered too, so they're never doubled.
-      const fromMe = Boolean(m.key.fromMe);
-      if (fromMe && sentIds.has(m.key.id)) continue;
-      const jid = m.key.remoteJidAlt || m.key.participantPn || m.key.remoteJid || "";
-      if (!jid.endsWith("@s.whatsapp.net")) continue; // skip groups/broadcasts/unresolvable @lid
-      // Unwrap disappearing / view-once / edited wrappers so their text and media still show.
-      const msg = normalizeMessageContent(m.message) || m.message;
-      // Deletes ("delete for everyone"), edits and reactions are NOT forwarded: the CRM keeps the original
-      // message until someone deletes it in the CRM (monitoring of the sales numbers).
-      if (msg.protocolMessage || msg.reactionMessage || msg.senderKeyDistributionMessage && Object.keys(msg).length === 1) continue;
-      const body = msg.conversation || msg.extendedTextMessage?.text || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title
-        || (msg.imageMessage ? "[image]" : msg.audioMessage ? "[voice note]" : msg.documentMessage ? "[document]" : msg.videoMessage ? "[video]" : "[message]");
-      const kind = msg.imageMessage ? "image" : msg.audioMessage ? "audio" : msg.videoMessage ? "video" : msg.documentMessage ? "document" : msg.stickerMessage ? "sticker" : null;
-      const caption = msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || "";
-      (async () => {
-        let media, note = "";
-        if (kind) {
-          try {
-            const buf = await downloadMediaMessage({ ...m, message: msg }, "buffer", {});
-            if (buf?.length && buf.length <= MAX_MEDIA) {
-              const inner = msg[`${kind}Message`];
-              media = { kind, mime: inner?.mimetype || "", filename: inner?.fileName || "", b64: buf.toString("base64") };
-            } else if (buf?.length) note = ` (${(buf.length / 1048576).toFixed(1)} MB — too large to save, see the phone)`;
-          } catch (err) { log.warn({ err: String(err) }, "media download failed — forwarding text only"); note = " (couldn't download)"; }
-        }
-        forwardInbound(jid.split("@")[0], media ? caption : `${body}${caption && body !== caption ? ` ${caption}` : ""}${note}`, m.key.id, media, fromMe);
-      })();
-    }
+    // fromMe + "notify" = typed on the phone (or another linked device) — mirror it into the CRM chat.
+    // Messages this service sent itself arrive as "append" (and their ids are remembered), so they're never doubled.
+    for (const m of messages) if (!(m.key.fromMe && sentIds.has(m.key.id))) mirror(m).catch((err) => log.warn({ err: String(err) }, "mirror failed"));
   });
+
+  // Chat history from the phone (on link, or on demand via POST /history). Only imported on receive-only
+  // (monitoring) lines, or when WHATSAPP_QR_IMPORT_HISTORY=1 — a sending line's whole history is not wanted.
+  sock.ev.on("messaging-history.set", ({ messages = [], syncType }) => {
+    if (!IMPORT_HISTORY || !messages.length) return;
+    log.info({ count: messages.length, syncType }, "history received — importing");
+    historyQueue = historyQueue.then(async () => {
+      let n = 0;
+      // Paced (~100/min) to stay under the CRM inbound endpoint's rate limit.
+      for (const m of messages) { if (await mirror(m, { history: true }).catch(() => false)) { n++; await sleep(650); } }
+      log.info({ imported: n }, "history imported");
+    });
+  });
+}
+
+const IMPORT_HISTORY = RECEIVE_ONLY || /^(1|true|yes|on)$/i.test(String(process.env.WHATSAPP_QR_IMPORT_HISTORY || ""));
+let historyQueue = Promise.resolve();
+
+/** Phone-number JID of a 1:1 chat (resolving @lid), or "" for groups / broadcasts / unresolvable chats. */
+async function chatJid(key) {
+  const direct = [key.remoteJidAlt, key.participantPn, key.remoteJid].find((j) => j?.endsWith("@s.whatsapp.net"));
+  if (direct) return direct;
+  if (key.remoteJid?.endsWith("@lid")) {
+    try { const pn = await sock.signalRepository?.lidMapping?.getPNForLID(key.remoteJid); if (pn) return String(pn).replace(/:\d+@/, "@"); } catch {}
+  }
+  return "";
+}
+
+/** Forwards one message (either direction) to the CRM. Returns true when forwarded. */
+async function mirror(m, extra = {}) {
+  if (!m?.message || !m.key?.id) return false;
+  const jid = await chatJid(m.key);
+  if (!jid) return false;
+  // Unwrap disappearing / view-once / edited wrappers so their text and media still show.
+  const msg = normalizeMessageContent(m.message) || m.message;
+  // Deletes ("delete for everyone"), edits and reactions are NOT forwarded: the CRM keeps the original
+  // message until someone deletes it in the CRM (monitoring of the sales numbers).
+  if (msg.protocolMessage || msg.reactionMessage || msg.senderKeyDistributionMessage && Object.keys(msg).length === 1) return false;
+  const body = msg.conversation || msg.extendedTextMessage?.text || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title
+    || (msg.imageMessage ? "[image]" : msg.audioMessage ? "[voice note]" : msg.documentMessage ? "[document]" : msg.videoMessage ? "[video]" : msg.stickerMessage ? "[sticker]" : msg.locationMessage ? "[location]" : msg.contactMessage ? `[contact] ${msg.contactMessage.displayName || ""}`.trim() : "[message]");
+  const kind = msg.imageMessage ? "image" : msg.audioMessage ? "audio" : msg.videoMessage ? "video" : msg.documentMessage ? "document" : msg.stickerMessage ? "sticker" : null;
+  const caption = msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || "";
+  let media, note = "";
+  if (kind) {
+    try {
+      // reuploadRequest: old media has expired on WhatsApp's servers — ask the phone to upload it again.
+      const buf = await downloadMediaMessage({ ...m, message: msg }, "buffer", {}, { reuploadRequest: sock.updateMediaMessage, logger: log });
+      if (buf?.length && buf.length <= MAX_MEDIA) {
+        const inner = msg[`${kind}Message`];
+        media = { kind, mime: inner?.mimetype || "", filename: inner?.fileName || "", b64: buf.toString("base64") };
+      } else if (buf?.length) note = ` (${(buf.length / 1048576).toFixed(1)} MB — too large to save, see the phone)`;
+    } catch (err) { log.warn({ err: String(err) }, "media download failed — forwarding text only"); note = " (media no longer available)"; }
+  }
+  const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) * 1000;
+  await forwardInbound(jid.split("@")[0], media ? caption : `${body}${caption && body !== caption ? ` ${caption}` : ""}${note}`, m.key.id, media, Boolean(m.key.fromMe), { ...extra, ...(ts ? { ts } : {}) });
+  return true;
 }
 
 // ── Paced send queue ─────────────────────────────────────────────────────────
@@ -271,6 +300,16 @@ http.createServer(async (req, res) => {
         const [hit] = (await sock.onWhatsApp(String(to))) || [];
         const jid = hit?.jid || `${to}@s.whatsapp.net`;
         await sock.sendMessage(jid, { delete: { remoteJid: jid, fromMe: true, id: String(id) } });
+        return json(res, 200, { ok: true });
+      } catch (err) { return json(res, 502, { ok: false, error: String(err.message || err) }); }
+    }
+    if (req.method === "POST" && url.pathname === "/history") { // ask the phone for a chat's older messages (arrive via messaging-history.set)
+      const { to, id, fromMe, ts, count = 100 } = await readJson(req);
+      if (!/^\d{8,15}$/.test(String(to || "")) || !/^[A-Za-z0-9]{6,64}$/.test(String(id || ""))) return json(res, 400, { ok: false, error: "need digits-only 'to' and an anchor message id" });
+      if (!IMPORT_HISTORY) return json(res, 403, { ok: false, error: "history import is only enabled on receive-only lines" });
+      if (state.conn !== "open") return json(res, 503, { ok: false, error: `WhatsApp not connected (${state.conn})` });
+      try {
+        await sock.fetchMessageHistory(Math.min(Math.max(Number(count) || 100, 1), 200), { remoteJid: `${to}@s.whatsapp.net`, id: String(id), fromMe: Boolean(fromMe) }, Number(ts) || Date.now());
         return json(res, 200, { ok: true });
       } catch (err) { return json(res, 502, { ok: false, error: String(err.message || err) }); }
     }

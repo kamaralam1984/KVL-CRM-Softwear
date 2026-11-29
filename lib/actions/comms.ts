@@ -321,6 +321,43 @@ export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
   } catch (e) { fail(e); return []; }
 }
 
+// ── Chat history import (receive-only / monitoring numbers) ───────────────────
+/**
+ * Asks the phone behind a receive-only line for a chat's older messages (both directions). They arrive a few
+ * seconds later through the QR service and are stored at their original time. Nothing is sent to the customer.
+ */
+export async function requestChatHistory(conversationId: string, token?: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("whatsapp", "read", token);
+  if (!(await ok(token, "read"))) return { ok: false, error: "Your role can't load chat history." };
+  if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return { ok: false, error: "Unknown chat." };
+  try {
+    const env = await waEnv();
+    if (whatsappProvider(env) !== "qr" || !env.WHATSAPP_QR_SECRET) return { ok: false, error: "History import needs a QR-linked WhatsApp number." };
+    const db = getDb();
+    const { data: conv } = await db.from("conversations").select("contact_phone,wa_line").eq("id", conversationId).maybeSingle();
+    const line = Number(conv?.wa_line) || 1;
+    const url = qrLines(env)[line - 1];
+    const to = String(conv?.contact_phone ?? "").replace(/\D/g, "");
+    if (!url || !to) return { ok: false, error: "This chat isn't on a linked WhatsApp number." };
+    // Anchor = the newest message that exists on that phone (received on, or typed on, this line).
+    const { data: rows } = await db.from("messages").select("provider_message_id,direction,created_at,wa_line,sent_by")
+      .eq("conversation_id", conversationId).not("provider_message_id", "is", null).order("created_at", { ascending: false }).limit(50);
+    const list = (rows ?? []) as Row[];
+    const onPhone = (r: Row) => r.direction === "inbound" || r.sent_by === "phone";
+    const anchor = list.find((r) => onPhone(r) && Number(r.wa_line) === line) ?? list.find(onPhone);
+    if (!anchor) return { ok: false, error: "No message from this chat to start from yet — history loads once one message has come in." };
+    const res = await fetch(`${url}/history`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.WHATSAPP_QR_SECRET}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ to, id: String(anchor.provider_message_id), fromMe: anchor.direction === "outbound", ts: new Date(String(anchor.created_at)).getTime(), count: 200 }),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => null);
+    const j = res ? ((await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }) : {};
+    if (!res || !res.ok || j.ok === false) return { ok: false, error: `WhatsApp didn't return the history${j.error ? `: ${j.error}` : ""}.` };
+    return { ok: true };
+  } catch (e) { fail(e); return { ok: false, error: "Couldn't request the history." }; }
+}
+
 // ── Deleting chats / messages ────────────────────────────────────────────────
 /** WhatsApp lets the sender delete a message for everyone for about two days; stay inside that. */
 const DELETE_FOR_EVERYONE_MS = 48 * 60 * 60 * 1000;

@@ -6,7 +6,7 @@ import { timingSafeEqual } from "crypto";
 import { rateLimit } from "@/lib/security/rateLimit";
 import { clientIp } from "../../../analytics/shared";
 import { processInboundWhatsapp } from "@/lib/messaging/inboundWhatsapp";
-import { recordPhoneSentMessage } from "@/lib/actions/conversations";
+import { recordPhoneSentMessage, recordHistoryMessage } from "@/lib/actions/conversations";
 import { normalizePhone } from "@/lib/identity/resolve";
 import { waEnv } from "@/lib/whatsapp/config";
 import { runAfterResponse } from "@/lib/messaging/background";
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     if (got.length !== want.length || !timingSafeEqual(got, want)) {
       return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     }
-    const j = (await req.json()) as { fromMe?: boolean; line?: string; type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
+    const j = (await req.json()) as { fromMe?: boolean; history?: boolean; ts?: number; line?: string; type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
     if (j.type === "state") { // QR service connection health → in-app alert (bell) + team contacts
       const st = String(j.state ?? "");
       const line = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
@@ -50,6 +50,11 @@ export async function POST(req: NextRequest) {
       if (media?.b64) {
         text = mediaLabel(media.kind ?? "document", text.startsWith("[") ? "" : text);
         mediaUrl = (await saveInboundMedia({ data: Buffer.from(media.b64, "base64"), mime: media.mime ?? "", filename: media.filename })) ?? undefined;
+      }
+      if (j.history) { // older message from the phone's chat history — fill the chat in, trigger nothing
+        const phone = normalizePhone(from);
+        if (phone && id) await recordHistoryMessage({ phone, body: text.slice(0, 4000), providerMessageId: id, mediaUrl, waLine, fromMe: Boolean(j.fromMe), at: typeof j.ts === "number" ? new Date(j.ts) : undefined });
+        return;
       }
       if (j.fromMe) { // typed on the linked phone — show it in the chat, never treat it as a customer message
         const to = normalizePhone(from);

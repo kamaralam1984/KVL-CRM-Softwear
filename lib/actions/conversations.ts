@@ -156,7 +156,8 @@ export async function recordInboundMessage(
       const { data: dup } = await db.from("messages").select("id").eq("direction", "inbound").eq("provider_message_id", providerMessageId).limit(1);
       if (dup?.length) return { conversationId, leadId: null, duplicate: true };
     }
-    const { error: insErr } = await db.from("messages").insert({ conversation_id: conversationId, direction: "inbound", body, provider_message_id: providerMessageId ?? null, media_url: mediaUrl ?? null });
+    const lineOk = waLine && Number.isInteger(waLine) && waLine >= 1 && waLine <= 20;
+    const { error: insErr } = await db.from("messages").insert({ conversation_id: conversationId, direction: "inbound", body, provider_message_id: providerMessageId ?? null, media_url: mediaUrl ?? null, ...(lineOk ? { wa_line: waLine } : {}) });
     if (insErr?.code === "23505") return { conversationId, leadId: null, duplicate: true }; // lost a race with a concurrent retry (unique index)
     if (insErr) throw new Error(insErr.message);
     const { data: convRow } = await db.from("conversations").select("unread_count").eq("id", conversationId).maybeSingle();
@@ -170,6 +171,35 @@ export async function recordInboundMessage(
   }
 
   return { conversationId, leadId: null };
+}
+
+/**
+ * One message from the phone's chat history (either direction), stored at its original time.
+ * Triggers nothing (no unread bump, auto-reply, drip or alert) — it only fills in the conversation. Deduped by provider id.
+ */
+export async function recordHistoryMessage(p: { phone: string; body: string; providerMessageId: string; mediaUrl?: string; waLine?: number; fromMe: boolean; at?: Date }): Promise<{ duplicate?: boolean }> {
+  await requirePermission("whatsapp", "create");
+  const conversationId = await ensureConversation("whatsapp", p.phone, p.phone);
+  if (!conversationId) return {};
+  try {
+    const db = getDb();
+    const { data: dup } = await db.from("messages").select("id").eq("provider_message_id", p.providerMessageId).limit(1);
+    if (dup?.length) return { duplicate: true };
+    const at = p.at && !Number.isNaN(p.at.getTime()) && p.at.getTime() <= Date.now() + 60_000 ? p.at : new Date();
+    const line = p.waLine && Number.isInteger(p.waLine) && p.waLine >= 1 && p.waLine <= 20 ? p.waLine : undefined;
+    const { error } = await db.from("messages").insert({
+      conversation_id: conversationId, direction: p.fromMe ? "outbound" : "inbound", body: p.body, provider_message_id: p.providerMessageId,
+      media_url: p.mediaUrl ?? null, created_at: at.toISOString(), ...(p.fromMe ? { sent_by: "phone", status: "sent" } : {}), ...(line ? { wa_line: line } : {}),
+    });
+    if (error?.code === "23505") return { duplicate: true };
+    if (error) throw new Error(error.message);
+    const { data: conv } = await db.from("conversations").select("last_message_at,wa_line").eq("id", conversationId).maybeSingle();
+    const newer = !conv?.last_message_at || new Date(String(conv.last_message_at)).getTime() < at.getTime();
+    if (newer || (line && !conv?.wa_line)) await db.from("conversations").update({ ...(newer ? { last_message_at: at.toISOString() } : {}), ...(line && !conv?.wa_line ? { wa_line: line } : {}) }).eq("id", conversationId);
+  } catch (err) {
+    console.error("[conversations] recordHistoryMessage failed:", err);
+  }
+  return {};
 }
 
 /**
