@@ -5,7 +5,7 @@
 import { getDb } from "@/lib/db";
 import { assertCanStrict, requirePermission } from "@/lib/security/requireAction";
 import { loadWaConfig, saveWaConfig, maskWaConfig, waEnv, type WaConfig } from "@/lib/whatsapp/config";
-import { whatsappProvider, waDigits, isCloudConfigured, isQrConfigured, type WhatsAppProvider } from "@/lib/messaging/whatsappProviders";
+import { whatsappProvider, waDigits, isCloudConfigured, isQrConfigured, qrLines, type WhatsAppProvider } from "@/lib/messaging/whatsappProviders";
 import { sendWhatsApp } from "@/lib/messaging/send";
 import { normalizeContactPhone } from "@/lib/whatsapp/broadcast";
 
@@ -21,7 +21,17 @@ export interface WaStatus {
   source: "crm" | "env" | "none";
   lines: { label: string; value: string; tone?: "green" | "amber" | "red" }[];
   qr?: { state: string; dataUrl: string | null; me: string | null; sentToday: number; dailyCap: number };
+  /** Backup numbers (QR lines 2, 3…), in failover order. */
+  backups?: { line: number; state: string; dataUrl: string | null; me: string | null; sentToday: number; dailyCap: number; error?: string }[];
   error?: string;
+}
+
+/** Base URL of QR line `line` (1 = main). */
+async function qrLineUrl(line = 1): Promise<{ url: string; secret: string } | null> {
+  const env = await waEnv();
+  if (!isQrConfigured(env)) return null;
+  const url = qrLines(env)[line - 1];
+  return url ? { url, secret: env.WHATSAPP_QR_SECRET! } : null;
 }
 
 export async function getWaSetup(token?: string): Promise<{ config: WaConfig; effective: WhatsAppProvider; configured: boolean; envHints: Record<string, boolean> } | null> {
@@ -86,6 +96,19 @@ export async function testWaConnection(token?: string): Promise<WaStatus> {
         { label: "Linked number", value: out.qr.me ? `+${out.qr.me.split(":")[0].split("@")[0]}` : "—" },
         { label: "Sent today", value: `${out.qr.sentToday} / ${out.qr.dailyCap}` },
       ];
+      const backupUrls = qrLines(env).slice(1);
+      out.backups = await Promise.all(backupUrls.map(async (url, i) => {
+        const line = i + 2;
+        try {
+          const b = await fetchJson(`${url}/qr`, { headers: { Authorization: `Bearer ${env.WHATSAPP_QR_SECRET}` } });
+          if (!b.ok) return { line, state: "error", dataUrl: null, me: null, sentToday: 0, dailyCap: 0, error: `answered ${b.status}` };
+          return { line, state: String(b.json.state ?? ""), dataUrl: (b.json.qr as string | null) ?? null, me: (b.json.me as string | null) ?? null, sentToday: Number(b.json.sentToday ?? 0), dailyCap: Number(b.json.dailyCap ?? 0) };
+        } catch {
+          return { line, state: "unreachable", dataUrl: null, me: null, sentToday: 0, dailyCap: 0, error: "service not reachable" };
+        }
+      }));
+      const linkedBackups = out.backups.filter((b) => b.state === "open").length;
+      if (backupUrls.length) out.lines.push({ label: "Backup numbers", value: `${linkedBackups} of ${backupUrls.length} linked`, tone: linkedBackups === backupUrls.length ? "green" : "amber" });
     } else {
       out.configured = Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_WHATSAPP_FROM);
       if (!out.configured) return { ...out, source: "none", error: "Set TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN in .env and the WhatsApp sender number here." };
@@ -99,24 +122,24 @@ export async function testWaConnection(token?: string): Promise<WaStatus> {
 }
 
 /** "Link with phone number": asks the QR service for an 8-character pairing code to type into WhatsApp. */
-export async function requestWaPairingCode(phone: string, token?: string): Promise<{ ok: boolean; code?: string; error?: string }> {
+export async function requestWaPairingCode(phone: string, token?: string, line = 1): Promise<{ ok: boolean; code?: string; error?: string }> {
   await requirePermission("whatsapp", "create", token);
   if (!(await guard(token, "update"))) return { ok: false, error: "Forbidden" };
-  const env = await waEnv();
-  if (!isQrConfigured(env)) return { ok: false, error: "QR service not configured." };
+  const l = await qrLineUrl(Number.isInteger(line) && line >= 1 && line <= 10 ? line : 1);
+  if (!l) return { ok: false, error: "QR service not configured." };
   try {
-    const r = await fetchJson(`${env.WHATSAPP_QR_URL!.replace(/\/$/, "")}/pair`, { method: "POST", headers: { Authorization: `Bearer ${env.WHATSAPP_QR_SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ phone }) });
+    const r = await fetchJson(`${l.url}/pair`, { method: "POST", headers: { Authorization: `Bearer ${l.secret}`, "Content-Type": "application/json" }, body: JSON.stringify({ phone }) });
     return r.ok && r.json.code ? { ok: true, code: String(r.json.code) } : { ok: false, error: String(r.json.error ?? `QR service answered ${r.status}`) };
   } catch (err) { return { ok: false, error: String(err) }; }
 }
 
-export async function logoutWaQr(token?: string): Promise<{ ok: boolean; error?: string }> {
+export async function logoutWaQr(token?: string, line = 1): Promise<{ ok: boolean; error?: string }> {
   await requirePermission("whatsapp", "update", token);
   if (!(await guard(token, "update"))) return { ok: false, error: "Forbidden" };
-  const env = await waEnv();
-  if (!isQrConfigured(env)) return { ok: false, error: "QR service not configured." };
+  const l = await qrLineUrl(Number.isInteger(line) && line >= 1 && line <= 10 ? line : 1);
+  if (!l) return { ok: false, error: "QR service not configured." };
   try {
-    const r = await fetchJson(`${env.WHATSAPP_QR_URL!.replace(/\/$/, "")}/logout`, { method: "POST", headers: { Authorization: `Bearer ${env.WHATSAPP_QR_SECRET}` } });
+    const r = await fetchJson(`${l.url}/logout`, { method: "POST", headers: { Authorization: `Bearer ${l.secret}` } });
     return r.ok ? { ok: true } : { ok: false, error: `QR service answered ${r.status}` };
   } catch (err) { return { ok: false, error: String(err) }; }
 }

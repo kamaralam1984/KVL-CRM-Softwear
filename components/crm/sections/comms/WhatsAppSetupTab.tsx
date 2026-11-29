@@ -30,7 +30,7 @@ export default function WhatsAppSetupTab() {
 
   const check = async () => { setBusy("test"); try { setStatus(await testWaConnection(token())); } finally { setBusy(""); } };
   // While waiting for a QR scan, refresh the code/state every 4 s.
-  const waiting = status?.qr?.state === "qr" || status?.qr?.state === "connecting";
+  const waiting = status?.qr?.state === "qr" || status?.qr?.state === "connecting" || Boolean(status?.backups?.some((b) => b.state === "qr" || b.state === "connecting"));
   useEffect(() => {
     if (!waiting) return;
     const t = setInterval(() => { testWaConnection(token()).then(setStatus).catch(() => {}); }, 4000);
@@ -82,6 +82,18 @@ export default function WhatsAppSetupTab() {
             </div>
           )}
         </Card>
+
+        {status?.backups && status.backups.length > 0 && (
+          <Card title="Backup numbers">
+            <p className="text-[11px] text-slate-400 mb-2">Used only when the main number is disconnected or has reached its daily limit — messages then go out from the first backup that&apos;s linked.</p>
+            <div className="space-y-3">
+              {status.backups.map((b) => (
+                <BackupLine key={b.line} b={b} busy={busy} setBusy={setBusy}
+                  onUnlink={() => run(`logout${b.line}`, async () => { const r = await logoutWaQr(token(), b.line); await check(); return { ok: r.ok, text: r.ok ? `Backup line ${b.line} unlinked.` : (r.error ?? "Failed") }; })} />
+              ))}
+            </div>
+          </Card>
+        )}
 
         <Card title="1 · Choose how to connect your business number">
           <div className="space-y-2">
@@ -185,6 +197,43 @@ export default function WhatsAppSetupTab() {
           </ul>
         </Card>
       </div>
+    </div>
+  );
+}
+
+type Backup = NonNullable<WaStatus["backups"]>[number];
+
+/** One backup QR line: state, QR / pairing code to link it, unlink. */
+function BackupLine({ b, busy, setBusy, onUnlink }: { b: Backup; busy: string; setBusy: (v: string) => void; onUnlink: () => void }) {
+  const [pair, setPair] = useState<{ phone: string; code: string; err: string }>({ phone: "", code: "", err: "" });
+  const linked = b.state === "open";
+  const number = b.me ? `+${b.me.split(":")[0].split("@")[0]}` : "";
+  return (
+    <div className="rounded-xl border border-white/[0.06] p-3 space-y-2">
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] font-semibold text-slate-200">Line {b.line}</span>
+        <Badge tone={linked ? "green" : b.error ? "red" : "amber"}>{linked ? "Linked" : b.error ? "Problem" : b.state === "qr" ? "Waiting for scan" : b.state || "…"}</Badge>
+        <span className="ml-auto text-[11px] text-slate-400">{linked ? `${number} · ${b.sentToday}/${b.dailyCap} today` : ""}</span>
+      </div>
+      {b.error && <p className="text-[11px] text-rose-400">{b.error}</p>}
+      {!linked && !b.error && (
+        <div className="text-center">
+          {b.dataUrl
+            ? <>
+              {/* eslint-disable-next-line @next/next/no-img-element -- data: URL from the QR service */}
+              <img src={b.dataUrl} alt={`WhatsApp QR code for backup line ${b.line}`} width={200} height={200} className="mx-auto rounded-lg bg-white p-2" />
+              <p className="text-[10px] text-slate-400 mt-1">Open WhatsApp on the backup phone ▸ Settings ▸ Linked devices ▸ Link a device — scan this code.</p></>
+            : <p className="text-[11px] text-slate-400">Waiting for the QR service ({b.state})…</p>}
+          <div className="mt-2 flex gap-1.5 text-left">
+            <input className={inputCls} inputMode="numeric" aria-label={`Phone number for backup line ${b.line}`} placeholder="91XXXXXXXXXX — or link with a code" value={pair.phone} onChange={(e) => setPair({ phone: e.target.value, code: "", err: "" })} />
+            <Btn type="button" disabled={busy === `pair${b.line}` || pair.phone.replace(/\D/g, "").length < 8} onClick={async () => { setBusy(`pair${b.line}`); try { const r = await requestWaPairingCode(pair.phone, token(), b.line); setPair((p) => ({ ...p, code: r.code ?? "", err: r.ok ? "" : (r.error ?? "failed") })); } finally { setBusy(""); } }}>{busy === `pair${b.line}` ? "…" : "Get code"}</Btn>
+          </div>
+          {pair.err && <p className="text-[10px] text-rose-400 mt-1 text-left">{pair.err}</p>}
+          {pair.code && <><p className="text-center text-2xl font-bold tracking-[0.25em] text-[#c9a84c] mt-2">{pair.code}</p>
+            <p className="text-[10px] text-slate-400">WhatsApp ▸ Linked devices ▸ Link a device ▸ <b>“Link with phone number instead”</b> — enter this code.</p></>}
+        </div>
+      )}
+      {linked && <Btn tone="danger" disabled={busy === `logout${b.line}`} onClick={onUnlink}>Unlink line {b.line}</Btn>}
     </div>
   );
 }

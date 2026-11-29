@@ -7,6 +7,9 @@
 //            body variable {{1}}, used automatically when the 24h customer window is closed.
 //   qr     — WhatsApp-Web-style linked device via the standalone service in /whatsapp-qr
 //            WHATSAPP_QR_URL, WHATSAPP_QR_SECRET   (unofficial — ban risk, see docs)
+//            optional WHATSAPP_QR_BACKUP_URLS="http://localhost:4003,http://localhost:4004" — backup
+//            numbers (same secret). A send falls over to the next line only when the current one is
+//            not connected, has hit its daily cap, or can't be reached.
 //   twilio — existing Twilio sender (TWILIO_*), unchanged.
 //
 // Same convention as the rest of lib/messaging: real when configured, logged mock
@@ -28,6 +31,7 @@ export function isCloudConfigured(env: NodeJS.ProcessEnv = process.env): boolean
   return Boolean(env.WHATSAPP_CLOUD_TOKEN && env.WHATSAPP_CLOUD_PHONE_NUMBER_ID);
 }
 export function isQrConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  // Main line + secret; backups (WHATSAPP_QR_BACKUP_URLS) are optional.
   return Boolean(env.WHATSAPP_QR_URL && env.WHATSAPP_QR_SECRET);
 }
 
@@ -83,31 +87,56 @@ export async function sendWhatsAppCloud(to: string, body: string, env: NodeJS.Pr
   }
 }
 
-export async function sendWhatsAppQr(to: string, body: string, env: NodeJS.ProcessEnv = process.env): Promise<SendResult> {
-  const base = env.WHATSAPP_QR_URL;
+/** QR service lines in priority order: main first, then backups. */
+export function qrLines(env: NodeJS.ProcessEnv = process.env): string[] {
+  const main = env.WHATSAPP_QR_URL?.trim();
+  const backups = (env.WHATSAPP_QR_BACKUP_URLS ?? "").split(",").map((u) => u.trim()).filter(Boolean);
+  return [...new Set([main, ...backups].filter((u): u is string => Boolean(u)).map((u) => u.replace(/\/+$/, "")))];
+}
+
+/** Errors that mean "this line can't send right now" (try the next one), not "this recipient is bad". */
+export function isLineUnavailable(status: number, error: string): boolean {
+  if (status === 0 || status === 401 || status === 404) return true; // unreachable / misconfigured line
+  return status >= 500 && /not connected|daily cap|warm-up|internal_error/i.test(error);
+}
+
+async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, timeoutMs: number, mockLabel: string): Promise<SendResult> {
+  const lines = qrLines(env);
   const secret = env.WHATSAPP_QR_SECRET;
-  const digits = waDigits(to);
-  if (!base || !secret) {
-    console.log(`[messaging:whatsapp-qr:mock] → ${digits} | ${body}`);
+  if (!lines.length || !secret) {
+    console.log(`[messaging:whatsapp-qr:mock] → ${String(payload.to)} | ${mockLabel}`);
     return { ok: true, mock: true, detail: "logged (mock) — WhatsApp QR service not configured" };
   }
-  try {
-    const res = await fetch(`${base.replace(/\/$/, "")}/send`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ to: digits, body }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
-    if (!res.ok || json.ok === false) {
-      console.error("[messaging:whatsapp-qr] send failed", res.status, json.error);
-      return { ok: false, mock: false, detail: `qr ${res.status}: ${json.error ?? "send failed"}` };
+  let last = "";
+  for (const [i, base] of lines.entries()) {
+    let status = 0;
+    let error = "";
+    try {
+      const res = await fetch(`${base}/send`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      status = res.status;
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
+      if (res.ok && json.ok !== false) {
+        return { ok: true, mock: false, providerMessageId: json.id, ...(i > 0 ? { detail: `sent from backup line ${i + 1}` } : {}) };
+      }
+      error = json.error ?? "send failed";
+    } catch (err) {
+      error = String((err as Error)?.message ?? err);
     }
-    return { ok: true, mock: false, providerMessageId: json.id };
-  } catch (err) {
-    console.error("[messaging:whatsapp-qr] send error:", err);
-    return { ok: false, mock: false, detail: String(err) };
+    last = `qr ${status || "network"}: ${error}`;
+    if (!isLineUnavailable(status, error)) break; // the recipient is the problem — another line won't help
+    if (i < lines.length - 1) console.warn(`[messaging:whatsapp-qr] line ${i + 1} unavailable (${error}) — trying line ${i + 2}`);
   }
+  console.error("[messaging:whatsapp-qr] send failed", last);
+  return { ok: false, mock: false, detail: last };
+}
+
+export async function sendWhatsAppQr(to: string, body: string, env: NodeJS.ProcessEnv = process.env): Promise<SendResult> {
+  return qrSend(env, { to: waDigits(to), body }, 30_000, body);
 }
 
 // ── Media + templates ────────────────────────────────────────────────────────
@@ -137,21 +166,7 @@ export async function sendWhatsAppCloudMedia(to: string, mediaUrl: string, capti
 }
 
 export async function sendWhatsAppQrMedia(to: string, mediaUrl: string, caption = "", env: NodeJS.ProcessEnv = process.env): Promise<SendResult> {
-  const base = env.WHATSAPP_QR_URL, secret = env.WHATSAPP_QR_SECRET;
-  const digits = waDigits(to);
-  if (!base || !secret) {
-    console.log(`[messaging:whatsapp-qr:mock] → ${digits} | media ${mediaUrl}`);
-    return { ok: true, mock: true, detail: "logged (mock) — WhatsApp QR service not configured" };
-  }
-  try {
-    const res = await fetch(`${base.replace(/\/$/, "")}/send`, {
-      method: "POST", headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ to: digits, body: caption, mediaUrl, mediaKind: mediaKind(mediaUrl) }), signal: AbortSignal.timeout(60_000),
-    });
-    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
-    if (!res.ok || json.ok === false) return { ok: false, mock: false, detail: `qr ${res.status}: ${json.error ?? "send failed"}` };
-    return { ok: true, mock: false, providerMessageId: json.id };
-  } catch (err) { return { ok: false, mock: false, detail: String(err) }; }
+  return qrSend(env, { to: waDigits(to), body: caption, mediaUrl, mediaKind: mediaKind(mediaUrl) }, 60_000, `media ${mediaUrl}`);
 }
 
 export async function sendWhatsAppCloudTemplate(to: string, name: string, language: string, params: string[], env: NodeJS.ProcessEnv = process.env): Promise<SendResult> {

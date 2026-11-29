@@ -26,11 +26,13 @@ export async function POST(req: NextRequest) {
     if (got.length !== want.length || !timingSafeEqual(got, want)) {
       return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     }
-    const j = (await req.json()) as { type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
+    const j = (await req.json()) as { line?: string; type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
     if (j.type === "state") { // QR service connection health → in-app alert (bell) + team contacts
       const st = String(j.state ?? "");
-      if (st === "open") await notifyTeam({ kind: "whatsapp_status", priority: "normal", title: "✅ WhatsApp number reconnected", body: "Broadcasts and replies are flowing again." });
-      else if (st === "closed" || st === "logged_out") await notifyTeam({ kind: "whatsapp_status", priority: "high", title: st === "logged_out" ? "⚠ WhatsApp logged out — re-scan the QR" : "⚠ WhatsApp number disconnected", body: `${String(j.reason ?? "").slice(0, 200)} Open CRM ▸ WhatsApp ▸ Setup to reconnect. Running broadcasts will pause on their own.`.trim() });
+      const line = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
+      const which = line > 1 ? `Backup WhatsApp number (line ${line})` : "WhatsApp number";
+      if (st === "open") await notifyTeam({ kind: "whatsapp_status", priority: "normal", title: `✅ ${which} reconnected`, body: line > 1 ? "It's ready to take over if the main number is unavailable." : "Broadcasts and replies are flowing again." });
+      else if (st === "closed" || st === "logged_out") await notifyTeam({ kind: "whatsapp_status", priority: line > 1 ? "normal" : "high", title: st === "logged_out" ? `⚠ ${which} logged out — re-scan the QR` : `⚠ ${which} disconnected`, body: `${String(j.reason ?? "").slice(0, 200)} Open CRM ▸ WhatsApp ▸ Setup to reconnect.${line > 1 ? "" : " Messages fall over to a backup number if one is linked."}`.trim() });
       return NextResponse.json({ ok: true });
     }
     if (j.type === "status") { // delivery / read receipt for a message we sent (QR service forwards Baileys receipts)

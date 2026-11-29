@@ -24,6 +24,9 @@ const SECRET = process.env.WHATSAPP_QR_SECRET;
 const CRM_URL = (process.env.CRM_URL || "").replace(/\/$/, "");
 const AUTH_DIR = process.env.WHATSAPP_QR_AUTH_DIR || "./auth";
 const DAILY_CAP = Number(process.env.WHATSAPP_QR_DAILY_CAP || 200);
+// Which line this instance is (1 = main number; 2, 3… = backups run as separate instances with their own
+// port + auth dir). Sent with every event so the CRM can tell the numbers apart.
+const LINE = String(process.env.WHATSAPP_QR_LINE || "1");
 const MIN_GAP_MS = Number(process.env.WHATSAPP_QR_MIN_GAP_MS || 4000);
 const MAX_GAP_MS = Number(process.env.WHATSAPP_QR_MAX_GAP_MS || 9000);
 
@@ -60,7 +63,7 @@ async function forwardInbound(from, body, id, media) {
     const res = await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, {
       method: "POST",
       headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, body, id, media }),
+      body: JSON.stringify({ from, body, id, media, line: LINE }),
     });
     if (!res.ok) log.error({ status: res.status }, "CRM rejected inbound message");
   } catch (err) { log.error({ err: String(err) }, "forwarding inbound failed"); }
@@ -70,7 +73,7 @@ async function forwardInbound(from, body, id, media) {
 async function forwardStatus(id, status) {
   if (!CRM_URL || !id) return;
   try {
-    await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, { method: "POST", headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ type: "status", id, status }) });
+    await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, { method: "POST", headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ type: "status", id, status, line: LINE }) });
   } catch (err) { log.error({ err: String(err) }, "forwarding status failed"); }
 }
 // Connection health → CRM (in-app alert). "closed" is debounced so a quick auto-reconnect doesn't page anyone.
@@ -78,7 +81,7 @@ let closedTimer = null, alerted = false;
 async function forwardState(st, reason = "") {
   if (!CRM_URL) return;
   try {
-    await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, { method: "POST", headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ type: "state", state: st, reason }) });
+    await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, { method: "POST", headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ type: "state", state: st, reason, line: LINE }) });
   } catch (err) { log.error({ err: String(err) }, "forwarding state failed"); }
 }
 function onConnectionState(st, reason = "") {
@@ -213,11 +216,11 @@ http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/qr") {
       const qr = state.qr ? await QRCode.toDataURL(state.qr, { width: 280, margin: 1 }) : null;
-      return json(res, 200, { ok: true, state: state.conn, me: state.me, qr, sentToday: state.sentToday, dailyCap: effectiveCap() });
+      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, qr, sentToday: state.sentToday, dailyCap: effectiveCap() });
     }
     if (req.method === "GET" && url.pathname === "/status") {
       const w = warmupCap();
-      return json(res, 200, { ok: true, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null });
+      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null });
     }
 
     if (req.method === "POST" && url.pathname === "/send") {
