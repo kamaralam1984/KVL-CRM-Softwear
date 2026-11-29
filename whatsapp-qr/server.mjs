@@ -145,10 +145,17 @@ async function start() {
   });
 
   sock.ev.on("messages.upsert", ({ messages, type }) => {
-    if (type !== "notify") return;
-    // fromMe + "notify" = typed on the phone (or another linked device) — mirror it into the CRM chat.
-    // Messages this service sent itself arrive as "append" (and their ids are remembered), so they're never doubled.
-    for (const m of messages) if (!(m.key.fromMe && sentIds.has(m.key.id))) mirror(m).catch((err) => log.warn({ err: String(err) }, "mirror failed"));
+    // "notify" = live. fromMe + "notify" = typed on the phone (or another linked device) — mirrored into the CRM chat.
+    // "append" = delivered while this service was offline (restart / reconnect), or the echo of our own sends.
+    // Appends are handled a few seconds later so our own sends are in sentIds by then (the CRM also dedupes by id),
+    // and only when recent — so a reconnect never loses messages, but old ones aren't replayed.
+    for (const m of messages) {
+      if (type === "notify") { if (!(m.key.fromMe && sentIds.has(m.key.id))) mirror(m).catch((err) => log.warn({ err: String(err) }, "mirror failed")); continue; }
+      if (type !== "append") continue;
+      const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) * 1000;
+      if (!ts || Date.now() - ts > 3 * 86_400_000) continue;
+      setTimeout(() => { if (!sentIds.has(m.key.id)) mirror(m).catch((err) => log.warn({ err: String(err) }, "mirror failed")); }, 5_000);
+    }
   });
 
   // Chat history from the phone (on link, or on demand via POST /history). Only imported on receive-only
