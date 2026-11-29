@@ -79,8 +79,11 @@ export function detectGaps(
       const cms = analysis?.tech?.cms?.toLowerCase() ?? "";
       const hasLegacy = has(sig, legacyCms) || legacyCms.some((c) => cms.includes(c));
       const perf = analysis?.performance;
+      // Only real (PageSpeed) measurements count. Without a key the analyzer estimates speed
+      // from HTML weight, which flags fast modern sites (large inline framework payloads) as slow.
       const poorPerf =
         !!perf &&
+        perf.usedRealData !== false &&
         ((typeof perf.speedScore === "number" && perf.speedScore < 60) ||
           (typeof perf.mobileScore === "number" && perf.mobileScore < 60) ||
           perf.mobileFriendly === false);
@@ -112,7 +115,7 @@ export function detectGaps(
 
     // --- no_crm -----------------------------------------------------------
     {
-      const crm = ["hubspot", "salesforce", "zoho", "pipedrive", "freshsales", "dynamics 365", "sugarcrm"];
+      const crm = ["hubspot", "salesforce", "zoho", "pipedrive", "freshsales", "dynamics 365", "sugarcrm", "leadsquared", "bitrix24"];
       const found = has(sig, crm);
       gaps.push(
         gap(
@@ -146,6 +149,7 @@ export function detectGaps(
     {
       const appSignals = [
         "apps.apple.com",
+        "app store link",
         "itunes.apple.com",
         "play.google.com",
         "app store",
@@ -205,7 +209,7 @@ export function detectGaps(
 
     // --- no_chatbot -------------------------------------------------------
     {
-      const chat = ["intercom", "drift", "tawk", "crisp", "zendesk chat", "livechat", "freshchat", "tidio"];
+      const chat = ["intercom", "drift", "tawk", "crisp", "zendesk chat", "livechat", "live chat", "freshchat", "tidio", "salesiq"];
       const found = has(sig, chat);
       gaps.push(
         gap(
@@ -220,7 +224,7 @@ export function detectGaps(
 
     // --- no_booking -------------------------------------------------------
     {
-      const booking = ["calendly", "acuity", "cal.com", "setmore", "simplybook", "bookingkoala"];
+      const booking = ["calendly", "acuity", "cal.com", "setmore", "simplybook", "bookingkoala", "online booking"];
       const found = has(sig, booking);
       gaps.push(
         gap(
@@ -235,7 +239,7 @@ export function detectGaps(
 
     // --- no_online_payment ------------------------------------------------
     {
-      const pay = ["stripe", "razorpay", "paypal", "square", "braintree", "paytm", "payu", "adyen"];
+      const pay = ["stripe", "razorpay", "paypal", "square", "braintree", "paytm", "payu", "adyen", "cashfree", "instamojo"];
       const found = has(sig, pay);
       gaps.push(
         gap(
@@ -263,6 +267,8 @@ export function detectGaps(
         "matomo",
         "mixpanel",
         "segment",
+        "clarity",
+        "facebook pixel",
       ];
       const found = has(sig, analytics);
       gaps.push(

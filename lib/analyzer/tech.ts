@@ -90,10 +90,34 @@ const TECH_SIGNATURES: Sig[] = [
   { tech: "Intercom", test: (h) => /widget\.intercom\.io|intercomSettings|intercomcdn\.com/.test(h) },
   { tech: "Facebook Pixel", test: (h) => /connect\.facebook\.net\/[^"']*fbevents\.js|fbq\(/.test(h) },
   { tech: "Stripe", test: (h) => /js\.stripe\.com/.test(h) },
+  // Signals the Opportunity Finder's gap checks look for (lib/opportunity/gaps.ts). Without
+  // these, a site with a WhatsApp button, Razorpay checkout or a booking page was reported as
+  // missing them — and pitched services it already has.
+  { tech: "WhatsApp", test: (h) => /wa\.me\/|api\.whatsapp\.com|web\.whatsapp\.com|whatsapp:\/\//i.test(h) },
+  { tech: "Razorpay", test: (h) => /checkout\.razorpay\.com|rzp_(?:live|test)_|razorpay/i.test(h) },
+  { tech: "PayU", test: (h) => /payu\.in|payumoney/i.test(h) },
+  { tech: "Paytm", test: (h) => /securegw\.paytm|paytmpayments|paytm\.me/i.test(h) },
+  { tech: "PayPal", test: (h) => /paypal\.com\/sdk|paypalobjects\.com/i.test(h) },
+  { tech: "Cashfree", test: (h) => /cashfree\.com/i.test(h) },
+  { tech: "Instamojo", test: (h) => /instamojo\.com/i.test(h) },
+  { tech: "Calendly", test: (h) => /calendly\.com/i.test(h) },
+  { tech: "Cal.com", test: (h) => /\bcal\.com\/|app\.cal\.com/i.test(h) },
+  { tech: "Online booking", test: (h) => /href=["'][^"']*\/(?:book(?:-a)?-(?:demo|call|appointment|now)|booking|appointments?|schedule(?:-a)?-(?:call|demo))\b/i.test(h) },
+  { tech: "Tawk.to", test: (h) => /embed\.tawk\.to/i.test(h) },
+  { tech: "Crisp", test: (h) => /client\.crisp\.chat/i.test(h) },
+  { tech: "Tidio", test: (h) => /code\.tidio\.co/i.test(h) },
+  { tech: "Zoho SalesIQ", test: (h) => /salesiq\.zoho/i.test(h) },
+  { tech: "Freshchat", test: (h) => /wchat\.freshchat\.com|fw-cdn\.com/i.test(h) },
+  { tech: "Live chat", test: (h) => /chat-?widget|chatbot|aria-label=["'][^"']*\b(?:open|start)\s+(?:live\s+)?chat/i.test(h) },
+  { tech: "Zoho CRM", test: (h) => /crm\.zoho\.(?:com|in)|zohopublic|forms\.zohopublic/i.test(h) },
+  { tech: "LeadSquared", test: (h) => /leadsquared\.com|lsqpages/i.test(h) },
+  { tech: "Bitrix24", test: (h) => /bitrix24\./i.test(h) },
+  { tech: "Microsoft Clarity", test: (h) => /clarity\.ms\/tag/i.test(h) },
+  { tech: "App Store link", test: (h) => /apps\.apple\.com|play\.google\.com\/store\/apps/i.test(h) },
   { tech: "Cloudflare", test: (h) => /cdnjs\.cloudflare\.com|__cf_bm|cf-ray|challenges\.cloudflare/.test(h) },
 ];
 
-function detectTechnologies(html: string, headers: Headers): string[] {
+export function detectTechnologies(html: string, headers: Headers = new Headers()): string[] {
   const found = new Set<string>();
   for (const s of TECH_SIGNATURES) {
     try {
