@@ -31,6 +31,14 @@ export default function WhatsAppSetupTab() {
   const check = async () => { setBusy("test"); try { setStatus(await testWaConnection(token())); } finally { setBusy(""); } };
   // While waiting for a QR scan, refresh the code/state every 4 s.
   const waiting = status?.qr?.state === "qr" || status?.qr?.state === "connecting" || Boolean(status?.backups?.some((b) => b.state === "qr" || b.state === "connecting"));
+  // Check the live status once on open, so the QR / "More WhatsApp numbers" cards appear without a click.
+  const configured = Boolean(loaded?.configured);
+  useEffect(() => {
+    if (!configured) return;
+    let live = true;
+    testWaConnection(token()).then((s) => { if (live) setStatus(s); }).catch(() => {});
+    return () => { live = false; };
+  }, [configured]);
   useEffect(() => {
     if (!waiting) return;
     const t = setInterval(() => { testWaConnection(token()).then(setStatus).catch(() => {}); }, 4000);
