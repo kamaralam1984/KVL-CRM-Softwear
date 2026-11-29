@@ -1,4 +1,5 @@
 "use client";
+import { composeEmailUrl } from "@/lib/email/compose";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -974,7 +975,7 @@ export default function Customers() {
                             <Phone size={10} className="text-blue-400" />
                           </a>
                           <a
-                            href={`mailto:${c.email}`}
+                            href={composeEmailUrl({ to: c.email })} target="_blank" rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             className="w-6 h-6 rounded-lg bg-violet-500/15 border border-violet-500/20 flex items-center justify-center hover:bg-violet-500/25 transition-colors"
                           >

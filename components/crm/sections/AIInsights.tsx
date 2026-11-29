@@ -1,4 +1,5 @@
 "use client";
+import { composeEmailUrl } from "@/lib/email/compose";
 import { useEffect, useState } from "react";
 import { getLeads, type Lead } from "@/lib/actions/leads";
 import { motion, AnimatePresence } from "framer-motion";
@@ -244,9 +245,9 @@ function EmailWriter() {
     setTimeout(() => setCopied(false), 2000);
   }
 
-  // Opens the draft in the user's own mail app — nothing is sent from here.
+  // Opens the draft in Gmail (new tab) — nothing is sent from here.
   const mailtoHref = output
-    ? `mailto:${encodeURIComponent(toEmail.trim())}?subject=${encodeURIComponent(output.subject)}&body=${encodeURIComponent(output.body)}`
+    ? composeEmailUrl({ to: toEmail, subject: output.subject, body: output.body })
     : "#";
 
   return (
@@ -262,7 +263,7 @@ function EmailWriter() {
           <Input value={company} onChange={setCompany} placeholder="e.g. City Care Hospital" />
         </div>
         <div>
-          <Label>Their email (to open the draft in your mail app)</Label>
+          <Label>Their email (to open the draft in Gmail)</Label>
           <Input value={toEmail} onChange={setToEmail} type="email" placeholder="name@company.com" />
         </div>
         <div>
@@ -303,9 +304,11 @@ function EmailWriter() {
               </button>
               <a
                 href={mailtoHref}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 transition-colors"
               >
-                <Send size={12} /> Open in Mail App
+                <Send size={12} /> Open in Gmail
               </a>
             </div>
           </div>
@@ -713,8 +716,8 @@ function ProposalGenerator() {
     setTimeout(() => setCopied(false), 2000);
   }
 
-  // Opens the proposal in the user's own mail app — nothing is sent from here.
-  const proposalMailto = `mailto:?subject=${encodeURIComponent(`${company || "Your"} — Commercial Proposal`)}&body=${encodeURIComponent(sections.map((s) => `${s.title}\n${s.content}`).join("\n\n"))}`;
+  // Opens the proposal in Gmail (new tab) — nothing is sent from here.
+  const proposalMailto = composeEmailUrl({ subject: `${company || "Your"} — Commercial Proposal`, body: sections.map((s) => `${s.title}\n${s.content}`).join("\n\n") });
 
   return (
     <div className="space-y-4">
@@ -777,10 +780,12 @@ function ProposalGenerator() {
             </button>
             <a
               href={proposalMailto}
+              target="_blank"
+              rel="noopener noreferrer"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors"
               style={{ borderColor: `${GOLD}50`, color: GOLD }}
             >
-              <Send size={12} /> Open in Mail App
+              <Send size={12} /> Open in Gmail
             </a>
           </div>
         </div>

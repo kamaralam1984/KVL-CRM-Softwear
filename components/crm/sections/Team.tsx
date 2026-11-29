@@ -1,4 +1,5 @@
 "use client";
+import { composeEmailUrl } from "@/lib/email/compose";
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Mail, Phone, Plus, Crown, Pencil, Trash2 } from "lucide-react";
@@ -172,7 +173,7 @@ export default function Team() {
                       <button disabled title="No phone number on file" onClick={(e) => e.stopPropagation()} className="w-6 h-6 rounded-lg bg-blue-500/15 border border-blue-500/20 flex items-center justify-center hover:bg-blue-500/25 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-500/15">
                         <Phone size={9} className="text-blue-400" />
                       </button>
-                      <a href={`mailto:${m.email}`} onClick={(e) => e.stopPropagation()} className="w-6 h-6 rounded-lg bg-violet-500/15 border border-violet-500/20 flex items-center justify-center hover:bg-violet-500/25 transition-colors">
+                      <a href={composeEmailUrl({ to: m.email })} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="w-6 h-6 rounded-lg bg-violet-500/15 border border-violet-500/20 flex items-center justify-center hover:bg-violet-500/25 transition-colors">
                         <Mail size={9} className="text-violet-400" />
                       </a>
                       <button onClick={() => openEdit(m)} className="w-6 h-6 rounded-lg bg-slate-500/15 border border-slate-500/20 flex items-center justify-center hover:bg-slate-500/25 transition-colors">

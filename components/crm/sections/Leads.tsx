@@ -1,4 +1,5 @@
 "use client";
+import { composeEmailUrl } from "@/lib/email/compose";
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Search, Filter, Plus, MoreHorizontal, Star, Phone, Mail, Brain, Pencil, Trash2, Camera, MessageCircle } from "lucide-react";
@@ -377,7 +378,9 @@ export default function Leads() {
                     )}
                     {lead.email && (
                       <a
-                        href={`mailto:${lead.email}`}
+                        href={composeEmailUrl({ to: lead.email })}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
                         aria-label={`Email ${lead.name || lead.company}`}
                         title="Email"
