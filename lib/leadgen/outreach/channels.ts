@@ -8,6 +8,7 @@ import { isSuppressed } from "@/lib/compliance/dnc";
 import { unsubscribeUrl } from "@/lib/compliance/token";
 import type { ScoredLead } from "../types";
 import type { OutreachMessage, OutreachResult, SenderProfile } from "./types";
+import { emailCredentials } from "../clientFinder";
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -31,10 +32,10 @@ export async function sendEmail(
   if (!lead.email || !msg.email) return { ...base, status: "skipped", detail: "no email/copy", usedMockProvider: false };
   if (await isSuppressed({ email: lead.email }, "email")) return { ...base, status: "skipped", detail: "opted out (DNC)", usedMockProvider: false };
 
-  const key = process.env.RESEND_API_KEY;
-  const from = process.env.OUTREACH_FROM_EMAIL;
+  // Saved in Automation ▸ Client Finder, else RESEND_API_KEY / OUTREACH_FROM_EMAIL / OUTREACH_REPLY_TO.
+  const { key, from, replyTo } = await emailCredentials();
   if (!key || !from) {
-    return { ...base, status: "skipped", detail: "not sent — email provider not set up (RESEND_API_KEY + OUTREACH_FROM_EMAIL)", usedMockProvider: false };
+    return { ...base, status: "skipped", detail: "not sent — email provider not set up (Automation ▸ Client Finder ▸ Email sending)", usedMockProvider: false };
   }
   const unsub = unsubscribeUrl(lead.email);
   const text = `${msg.email.body}\n\n—\nNot interested? ${unsub ? `Unsubscribe: ${unsub}` : "Reply \"unsubscribe\" and we won't email again."}`;
@@ -48,7 +49,7 @@ export async function sendEmail(
         to: lead.email,
         subject: msg.email.subject,
         text,
-        ...(process.env.OUTREACH_REPLY_TO ? { reply_to: process.env.OUTREACH_REPLY_TO } : {}),
+        ...(replyTo ? { reply_to: replyTo } : {}),
         ...(unsub ? { headers: { "List-Unsubscribe": `<${unsub}>` } } : {}),
       }),
     });

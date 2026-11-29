@@ -23,6 +23,7 @@ export type PipelineConfig = {
   idealCustomer: string;    // ICP description for AI scoring
   dailyTarget?: number;     // how many leads to keep (default 10)
   outreach?: OutreachConfig; // if set, auto-reach out to the saved leads
+  trigger?: string;          // shown in the run history: "daily", "manual", …
 };
 
 export type PipelineResult = {
@@ -72,6 +73,9 @@ export async function runLeadGenPipeline(
 
   // 3. UNDERSTAND each business (website? mobile-friendly? what to offer?) — free, no keys.
   const insights = await mapLimit(fresh, 6, (l) => analyzeBusiness(l));
+  // Use the contact email a business lists on its own homepage when the source had none,
+  // so it can be reached by email (and is skipped again tomorrow by the dedupe above).
+  fresh.forEach((l, i) => { if (!l.email && insights[i].site?.email) l.email = insights[i].site!.email; });
 
   // 4. SCORE (AI if configured, else heuristic) + boost real website/software opportunities,
   //    and carry everything we learned into the CRM record. Keep the best `target`.
@@ -106,6 +110,7 @@ export async function runLeadGenPipeline(
   }
 
   await logRun({
+    trigger: config.trigger ?? "pipeline",
     source: plans.map((p) => p.source).join(","),
     queries: plans.flatMap((p) => p.queries),
     sourced: sourced.length,
@@ -166,9 +171,9 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 
 
 /** Day-by-day history of lead-generation runs (best effort — never fails the run). */
-async function logRun(row: { source: string; queries: string[]; sourced: number; saved: number; skipped_mock: number; outreach: number }) {
+async function logRun(row: { trigger: string; source: string; queries: string[]; sourced: number; saved: number; skipped_mock: number; outreach: number }) {
   try {
-    const { error } = await getDb().from("leadgen_runs").insert({ ...row, trigger: "pipeline" });
+    const { error } = await getDb().from("leadgen_runs").insert(row);
     if (error) console.error("[leadgen] run log failed:", error.message);
   } catch (e) {
     console.error("[leadgen] run log error:", e);

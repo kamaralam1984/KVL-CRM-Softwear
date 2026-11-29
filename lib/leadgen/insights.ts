@@ -17,6 +17,8 @@ export type SiteCheck = {
   outdated: boolean;      // copyright year 3+ years old
   hasBooking: boolean;    // appointment / booking / order online
   hasWhatsapp: boolean;
+  /** Contact email the business publishes on its own homepage, if any. */
+  email?: string;
 };
 
 export type BusinessInsight = {
@@ -86,7 +88,8 @@ export async function checkWebsite(url: string): Promise<SiteCheck> {
       res = null;
     }
     if (!res || !res.ok) return fail;
-    const html = (await res.text()).slice(0, MAX_HTML).toLowerCase();
+    const raw = (await res.text()).slice(0, MAX_HTML);
+    const html = raw.toLowerCase();
     const years = [...html.matchAll(/(?:©|&copy;|copyright)\s*(?:\d{4}\s*[-–]\s*)?(20\d{2})/g)].map((m) => Number(m[1]));
     const latest = years.length ? Math.max(...years) : null;
     return {
@@ -96,10 +99,30 @@ export async function checkWebsite(url: string): Promise<SiteCheck> {
       outdated: latest !== null && latest <= new Date().getFullYear() - 3,
       hasBooking: /book (an )?appointment|book now|online booking|order online|appointment/.test(html),
       hasWhatsapp: /wa\.me\/|api\.whatsapp\.com|whatsapp/.test(html),
+      email: publicEmailFrom(raw, current),
     };
   } catch {
     return fail;
   }
+}
+
+const NOT_CONTACT = /\.(png|jpe?g|gif|svg|webp|css|js)$|^(no-?reply|donotreply|example|test|user|name|email|your)@|@(example|domain|email|sentry|wixpress|sentry-next)\./i;
+
+/**
+ * The contact email a business publishes on its own homepage (mailto: links first, then plain
+ * text). Prefers an address on the site's own domain. Only what the business itself lists
+ * publicly — nothing guessed or looked up elsewhere.
+ */
+export function publicEmailFrom(html: string, pageUrl: string): string | undefined {
+  const found = new Set<string>();
+  const decoded = html.replace(/&#64;|&#x40;|\[at\]|\(at\)/gi, "@");
+  for (const m of decoded.matchAll(/mailto:([^"'?>\s]+)/gi)) found.add(decodeURIComponent(m[1]).trim().toLowerCase());
+  for (const m of decoded.matchAll(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)) found.add(m[0].toLowerCase());
+  const valid = [...found].filter((e) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(e) && e.length <= 100 && !NOT_CONTACT.test(e));
+  if (!valid.length) return undefined;
+  let host = "";
+  try { host = new URL(pageUrl).hostname.replace(/^www\./, ""); } catch { /* ignore */ }
+  return valid.find((e) => host && e.endsWith(`@${host}`)) ?? valid[0];
 }
 
 export async function analyzeBusiness(lead: RawLead, opts: { checkSite?: boolean } = {}): Promise<BusinessInsight> {

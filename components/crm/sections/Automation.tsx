@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Zap, FlaskConical, Activity, CheckCircle2, Clock,
+  Zap, FlaskConical, Activity, CheckCircle2, Clock, Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { WORKFLOWS as AUTO_WORKFLOWS, runWorkflowTest } from "@/lib/automation/engine";
@@ -11,6 +11,7 @@ import { getWorkflowRuns } from "@/lib/actions/workflows";
 import { getAccessToken } from "@/lib/security/clientSession";
 import GraphBuilder from "./automation/GraphBuilder";
 import FollowUpEngine from "./automation/FollowUpEngine";
+import ClientFinder from "./automation/ClientFinder";
 
 // ─── Executions (REAL run log) ────────────────────────────────────────────────
 
@@ -143,13 +144,13 @@ function ExecutionsView() {
 // ─── Root Component ───────────────────────────────────────────────────────────
 
 export default function Automation() {
-  const [view, setView] = useState<"builder" | "executions" | "followups">("executions");
+  const [view, setView] = useState<"builder" | "executions" | "followups" | "clientfinder">("executions");
 
   return (
     <div className="h-full flex flex-col bg-[#080c14] overflow-hidden">
       {/* view tabs */}
-      <div className="flex items-center gap-0.5 px-4 pt-4 pb-0 flex-shrink-0">
-        {(["executions", "followups", "builder"] as const).map((v) => (
+      <div className="flex items-center gap-0.5 px-4 pt-4 pb-0 flex-shrink-0 overflow-x-auto whitespace-nowrap">
+        {(["executions", "clientfinder", "followups", "builder"] as const).map((v) => (
           <button
             key={v}
             onClick={() => setView(v)}
@@ -160,7 +161,9 @@ export default function Automation() {
                 : "text-slate-500 hover:text-slate-400",
             )}
           >
-            {v === "followups" ? (
+            {v === "clientfinder" ? (
+              <span className="flex items-center gap-1.5"><Search size={10} /> Client Finder</span>
+            ) : v === "followups" ? (
               <span className="flex items-center gap-1.5"><Clock size={10} /> 90-Day Follow-ups</span>
             ) : v === "executions" ? (
               <span className="flex items-center gap-1.5"><Activity size={10} /> Workflows</span>
@@ -174,7 +177,18 @@ export default function Automation() {
       {/* content */}
       <div className="flex-1 overflow-hidden bg-[#0d1420] border border-white/[0.06] rounded-b-2xl rounded-tr-2xl mx-4 mb-4">
         <AnimatePresence mode="wait">
-          {view === "followups" ? (
+          {view === "clientfinder" ? (
+            <motion.div
+              key="clientfinder"
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 12 }}
+              transition={{ duration: 0.18 }}
+              className="h-full"
+            >
+              <ClientFinder />
+            </motion.div>
+          ) : view === "followups" ? (
             <motion.div
               key="followups"
               initial={{ opacity: 0, x: 12 }}

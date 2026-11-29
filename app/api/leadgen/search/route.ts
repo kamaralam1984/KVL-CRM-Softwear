@@ -14,7 +14,7 @@ import { fetchGoogleMapsLeads } from "@/lib/leadgen/sources/googleMaps";
 import { analyzeBusiness } from "@/lib/leadgen/insights";
 import { templateMessage } from "@/lib/leadgen/outreach/message";
 import { waLink } from "@/lib/leadgen/outreach/channels";
-import { defaultSender } from "@/lib/leadgen/sender";
+import { loadClientFinder } from "@/lib/leadgen/clientFinder";
 import { statusFromScore } from "@/lib/leadgen/score";
 import { getDb } from "@/lib/db";
 import type { RawLead, ScoredLead } from "@/lib/leadgen/types";
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
   if (onlyNoWebsite) found = found.filter((l) => !l.website);
 
   const known = await existingKeys();
-  const sender = defaultSender();
+  const { sender } = await loadClientFinder(); // Automation ▸ Client Finder, else .env
   const results = await Promise.all(found.map(async (l) => {
     const insight = await analyzeBusiness(l);
     const score = Math.min(99, 45 + (l.phone ? 15 : 0) + (l.email ? 15 : 0) + insight.scoreBoost);
