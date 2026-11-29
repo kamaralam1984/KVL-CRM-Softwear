@@ -9,6 +9,19 @@ import { useEffect } from "react";
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   useEffect(() => {
+    // After a deploy, a tab still holding the previous build asks for script chunks that no
+    // longer exist. One automatic reload picks up the new build; the timestamp guard stops a
+    // reload loop if the chunk is genuinely missing.
+    if (error?.name === "ChunkLoadError" || /Loading chunk|Failed to load chunk/i.test(error?.message ?? "")) {
+      try {
+        const last = Number(sessionStorage.getItem("chunk-reload-at") || 0);
+        if (Date.now() - last > 60_000) {
+          sessionStorage.setItem("chunk-reload-at", String(Date.now()));
+          window.location.reload();
+          return;
+        }
+      } catch { /* storage blocked: fall through to the manual Reload button */ }
+    }
     console.error("[global-error]", error);
     if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
       import("@sentry/nextjs").then((Sentry) => Sentry.captureException(error)).catch(() => {});
