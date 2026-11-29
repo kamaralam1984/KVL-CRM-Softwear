@@ -100,7 +100,11 @@ const MAX_MEDIA = 16 * 1024 * 1024; // keep in step with lib/whatsapp/media.ts M
 async function start() {
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
-  sock = makeWASocket({ auth, version, browser: Browsers.macOS("Desktop"), logger: pino({ level: "silent" }), markOnlineOnConnect: false, syncFullHistory: false });
+  sock = makeWASocket({
+    auth, version, browser: Browsers.macOS("Desktop"), logger: pino({ level: process.env.WHATSAPP_QR_BAILEYS_LOG || "silent" }), markOnlineOnConnect: false,
+    // Monitoring lines ask the phone for its full chat history when they are (re)linked, like WhatsApp Web does.
+    syncFullHistory: IMPORT_HISTORY, ...(IMPORT_HISTORY ? { shouldSyncHistoryMessage: () => true } : {}),
+  });
   sock.ev.on("creds.update", saveCreds);
 
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
@@ -149,7 +153,8 @@ async function start() {
   // (monitoring) lines, or when WHATSAPP_QR_IMPORT_HISTORY=1 — a sending line's whole history is not wanted.
   sock.ev.on("messaging-history.set", ({ messages = [], syncType }) => {
     if (!IMPORT_HISTORY || !messages.length) return;
-    log.info({ count: messages.length, syncType }, "history received — importing");
+    log.info({ count: messages.length, syncType }, "history received — importing (newest first)");
+    messages = [...messages].sort((a, b) => Number(b.messageTimestamp ?? 0) - Number(a.messageTimestamp ?? 0));
     historyQueue = historyQueue.then(async () => {
       let n = 0;
       // Paced (~100/min) to stay under the CRM inbound endpoint's rate limit.
@@ -160,6 +165,8 @@ async function start() {
 }
 
 const IMPORT_HISTORY = RECEIVE_ONLY || /^(1|true|yes|on)$/i.test(String(process.env.WHATSAPP_QR_IMPORT_HISTORY || ""));
+const HISTORY_DAYS = Number(process.env.WHATSAPP_QR_HISTORY_DAYS || 180);       // older history messages are skipped
+const HISTORY_MEDIA_DAYS = Number(process.env.WHATSAPP_QR_HISTORY_MEDIA_DAYS || 30); // older ones keep a label, no download
 let historyQueue = Promise.resolve();
 
 /** Phone-number JID of a 1:1 chat (resolving @lid), or "" for groups / broadcasts / unresolvable chats. */
@@ -184,10 +191,14 @@ async function mirror(m, extra = {}) {
   if (msg.protocolMessage || msg.reactionMessage || msg.senderKeyDistributionMessage && Object.keys(msg).length === 1) return false;
   const body = msg.conversation || msg.extendedTextMessage?.text || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title
     || (msg.imageMessage ? "[image]" : msg.audioMessage ? "[voice note]" : msg.documentMessage ? "[document]" : msg.videoMessage ? "[video]" : msg.stickerMessage ? "[sticker]" : msg.locationMessage ? "[location]" : msg.contactMessage ? `[contact] ${msg.contactMessage.displayName || ""}`.trim() : "[message]");
+  const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) * 1000;
+  const ageDays = ts ? (Date.now() - ts) / 86_400_000 : 0;
+  if (extra.history && ageDays > HISTORY_DAYS) return false;
   const kind = msg.imageMessage ? "image" : msg.audioMessage ? "audio" : msg.videoMessage ? "video" : msg.documentMessage ? "document" : msg.stickerMessage ? "sticker" : null;
   const caption = msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || "";
   let media, note = "";
-  if (kind) {
+  if (kind && extra.history && ageDays > HISTORY_MEDIA_DAYS) note = " (older media — see the phone)";
+  else if (kind) {
     try {
       // reuploadRequest: old media has expired on WhatsApp's servers — ask the phone to upload it again.
       const buf = await downloadMediaMessage({ ...m, message: msg }, "buffer", {}, { reuploadRequest: sock.updateMediaMessage, logger: log });
@@ -197,7 +208,6 @@ async function mirror(m, extra = {}) {
       } else if (buf?.length) note = ` (${(buf.length / 1048576).toFixed(1)} MB — too large to save, see the phone)`;
     } catch (err) { log.warn({ err: String(err) }, "media download failed — forwarding text only"); note = " (media no longer available)"; }
   }
-  const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) * 1000;
   await forwardInbound(jid.split("@")[0], media ? caption : `${body}${caption && body !== caption ? ` ${caption}` : ""}${note}`, m.key.id, media, Boolean(m.key.fromMe), { ...extra, ...(ts ? { ts } : {}) });
   return true;
 }
