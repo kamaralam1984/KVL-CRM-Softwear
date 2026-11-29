@@ -1466,3 +1466,8 @@ create table if not exists mail_accounts (
 create unique index if not exists mail_accounts_owner_email_uidx on mail_accounts (owner_id, lower(email));
 drop trigger if exists mail_accounts_updated_at on mail_accounts;
 create trigger mail_accounts_updated_at before update on mail_accounts for each row execute procedure set_updated_at();
+
+-- ── WhatsApp lines — which connected number (QR line 1 = main, 2, 3 … = extra numbers) a chat
+-- came in on, so the inbox can filter by number and replies go out from that same number.
+alter table conversations add column if not exists wa_line int check (wa_line between 1 and 20);
+create index if not exists conversations_wa_line_idx on conversations (wa_line) where wa_line is not null;

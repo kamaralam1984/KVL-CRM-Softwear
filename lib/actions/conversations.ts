@@ -24,6 +24,8 @@ export type Conversation = {
   last_message_at: string;
   unread_count: number;
   status: string;
+  /** WhatsApp line (connected number) this chat belongs to; null = main / unknown. */
+  wa_line?: number | null;
 };
 
 export type Message = {
@@ -140,6 +142,8 @@ export async function recordInboundMessage(
   body: string,
   providerMessageId?: string,
   mediaUrl?: string,
+  /** WhatsApp QR line the message arrived on (1 = main number). Replies then go out from it. */
+  waLine?: number,
 ): Promise<{ conversationId: string | null; leadId: number | null; /** true → this exact provider message was already recorded (webhook retry); callers must NOT process it again. */ duplicate?: boolean }> {
   await requirePermission("whatsapp", "create");
   const conversationId = await ensureConversation(channel, fromPhone, fromPhone);
@@ -159,6 +163,7 @@ export async function recordInboundMessage(
     await db.from("conversations").update({
       last_message_at: new Date().toISOString(),
       unread_count: (convRow?.unread_count ?? 0) + 1,
+      ...(waLine && Number.isInteger(waLine) && waLine >= 1 && waLine <= 20 ? { wa_line: waLine } : {}),
     }).eq("id", conversationId);
   } catch (err) {
     console.error("[conversations] recordInboundMessage failed:", err);

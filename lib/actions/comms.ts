@@ -16,6 +16,8 @@ import { startClickToCall, type StartCallResult } from "@/lib/telephony/dialer";
 import { logCallOutcome } from "@/lib/telephony/outcomes";
 import type { CallOutcome } from "@/lib/telephony/outcomeTypes";
 import { normalizePhone } from "@/lib/identity/resolve";
+import { waEnv } from "@/lib/whatsapp/config";
+import { whatsappProvider, qrLines } from "@/lib/messaging/whatsappProviders";
 
 type Row = Record<string, unknown>;
 const ok = async (t: string | undefined, a: "read" | "create" | "update" | "delete") => assertCan(t, "automation", a);
@@ -294,4 +296,25 @@ export async function getCommsReport(token?: string): Promise<CommsReport | null
       dncCount: dnc ?? 0,
     };
   } catch (e) { fail(e); return null; }
+}
+
+// ── WhatsApp lines (connected numbers) for the inbox filter ──────────────────
+export type WaLineInfo = { line: number; number: string; state: string };
+/** Each WhatsApp QR line with the number linked on it (empty when not linked). */
+export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
+  await requirePermission("whatsapp", "read", token);
+  if (!(await ok(token, "read"))) return [];
+  try {
+    const env = await waEnv();
+    if (whatsappProvider(env) !== "qr" || !env.WHATSAPP_QR_SECRET) return [];
+    return await Promise.all(qrLines(env).map(async (url, i) => {
+      try {
+        const r = await fetch(`${url}/status`, { headers: { Authorization: `Bearer ${env.WHATSAPP_QR_SECRET}` }, signal: AbortSignal.timeout(4_000) });
+        const j = (await r.json().catch(() => ({}))) as { me?: string | null; state?: string };
+        return { line: i + 1, number: String(j.me ?? "").split(":")[0].split("@")[0].replace(/\D/g, ""), state: String(j.state ?? "unknown") };
+      } catch {
+        return { line: i + 1, number: "", state: "unreachable" };
+      }
+    }));
+  } catch (e) { fail(e); return []; }
 }

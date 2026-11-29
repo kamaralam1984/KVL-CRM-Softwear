@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Check, CheckCheck, AlertTriangle, Paperclip, Zap } from "lucide-react";
-import { getInbox, getThread, sendHumanMessage, assignConversationTo, listTeamNames, listTemplates } from "@/lib/actions/comms";
+import { getInbox, getThread, sendHumanMessage, assignConversationTo, listTeamNames, listTemplates, getWaLineNumbers, type WaLineInfo } from "@/lib/actions/comms";
 import { Btn, Badge, inputCls, fmt, token, useLoad, s, type Row } from "./ui";
 
 const Tick = ({ status }: { status: string }) =>
@@ -37,6 +37,8 @@ export default function InboxTab() {
   const [team] = useLoad(() => listTeamNames(token()), [] as string[]);
   const [quick] = useLoad(() => listTemplates("quick_reply", token()), [] as Row[]);
   const [tpls] = useLoad(() => listTemplates("whatsapp", token()), [] as Row[]);
+  const [lines] = useLoad(() => getWaLineNumbers(token()), [] as WaLineInfo[], 60_000);
+  const [lineFilter, setLineFilter] = useState<number | "all">("all");
   const [active, setActive] = useState<Row | null>(null);
   const [thread, setThread] = useState<Row[]>([]);
   const [text, setText] = useState(""), [media, setMedia] = useState(""), [note, setNote] = useState("");
@@ -73,15 +75,41 @@ export default function InboxTab() {
     if (r.ok) { setText(""); setMedia(""); setPendingTpl(null); setThread(await getThread(s(active.id), token())); }
   };
 
+  // Multiple WhatsApp numbers: a chat belongs to the line it last came in on (null = main line 1).
+  const multi = lines.length > 1;
+  const lineOf = (c: Row) => (s(c.channel) === "whatsapp" ? Number(c.wa_line) || 1 : 0);
+  const numberLabel = (line: number) => { const n = lines.find((l) => l.line === line)?.number; return n ? `+${n.replace(/^91(?=\d{10}$)/, "91 ")}` : `Line ${line}`; };
+  const shown = multi && lineFilter !== "all" ? convs.filter((c) => lineOf(c) === lineFilter) : convs;
+  const unreadOn = (line: number) => convs.filter((c) => lineOf(c) === line).reduce((n, c) => n + Number(c.unread_count ?? 0), 0);
+
   return (
-    <div className="grid md:grid-cols-[260px_1fr] gap-3 h-full min-h-[420px]">
+    <div className="flex flex-col gap-2 h-full">
+      {multi && (
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="WhatsApp number">
+          {(["all", ...lines.map((l) => l.line)] as const).map((k) => {
+            const on = lineFilter === k;
+            const info = k === "all" ? null : lines.find((l) => l.line === k);
+            const unread = k === "all" ? 0 : unreadOn(k);
+            return (
+              <button key={String(k)} role="tab" aria-selected={on} onClick={() => setLineFilter(k)}
+                className={`shrink-0 min-h-[36px] px-3 rounded-lg border text-[11px] flex items-center gap-1.5 ${on ? "border-[#c9a84c]/60 bg-[#c9a84c]/10 text-[#e6c870]" : "border-white/[0.08] text-slate-400 hover:text-slate-200"}`}>
+                {k === "all" ? "All numbers" : <>
+                  <span className={`h-1.5 w-1.5 rounded-full ${info?.state === "open" ? "bg-emerald-400" : "bg-amber-400"}`} aria-hidden />
+                  {numberLabel(k)}{info?.state !== "open" && <span className="sr-only"> (not connected)</span>}
+                  {unread > 0 && <Badge tone="gold">{String(unread)}</Badge>}</>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    <div className="grid md:grid-cols-[260px_1fr] gap-3 flex-1 min-h-[420px]">
       <div className="rounded-xl border border-white/[0.06] overflow-y-auto max-h-[70vh]">
-        {convs.length === 0 && <p className="p-3 text-[11px] text-slate-500">No conversations yet.</p>}
-        {convs.map((c) => (
+        {shown.length === 0 && <p className="p-3 text-[11px] text-slate-500">{convs.length ? "No conversations on this number yet." : "No conversations yet."}</p>}
+        {shown.map((c) => (
           <button key={s(c.id)} onClick={() => open(c)} className={`w-full text-left px-3 py-2 border-b border-white/[0.04] hover:bg-white/[0.04] ${active?.id === c.id ? "bg-white/[0.06]" : ""}`}>
             <div className="flex items-center justify-between"><span className="text-[11px] font-semibold text-white truncate">{s(c.contact_name) || s(c.contact_phone)}</span>
               {Number(c.unread_count) > 0 && <Badge tone="gold">{s(c.unread_count)}</Badge>}</div>
-            <div className="text-[9px] text-slate-500 flex gap-2"><span className="capitalize">{s(c.channel)}</span><span>{fmt(c.last_message_at)}</span>{s(c.assigned_to) && <span>→ {s(c.assigned_to)}</span>}</div>
+            <div className="text-[9px] text-slate-500 flex gap-2"><span className="capitalize">{s(c.channel)}</span>{multi && lineOf(c) > 0 && <span className="text-emerald-400/80">{numberLabel(lineOf(c))}</span>}<span>{fmt(c.last_message_at)}</span>{s(c.assigned_to) && <span>→ {s(c.assigned_to)}</span>}</div>
           </button>
         ))}
       </div>
@@ -89,6 +117,7 @@ export default function InboxTab() {
         {!active ? <p className="m-auto text-[11px] text-slate-500">Select a conversation</p> : (<>
           <div className="flex items-center gap-2 px-3 py-2 border-b border-white/[0.06]">
             <span className="text-[11px] font-semibold text-white">{s(active.contact_name) || s(active.contact_phone)}</span><span className="text-[10px] text-slate-500">{s(active.contact_phone)}</span>
+            {multi && lineOf(active) > 0 && <span className="text-[10px] text-emerald-400/80" title="Replies go out from this number">via {numberLabel(lineOf(active))}</span>}
             <select className="ml-auto bg-[#0a1628] border border-white/[0.08] rounded-md text-[10px] text-slate-300 px-2 py-1" value={s(active.assigned_to)}
               onChange={async (e) => { await assignConversationTo(s(active.id), e.target.value, token()); setActive({ ...active, assigned_to: e.target.value }); reloadConvs(); }}>
               <option value="">Unassigned</option>{team.map((t) => <option key={t}>{t}</option>)}
@@ -132,6 +161,7 @@ export default function InboxTab() {
           </div>
         </>)}
       </div>
+    </div>
     </div>
   );
 }

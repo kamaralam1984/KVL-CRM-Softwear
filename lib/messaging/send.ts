@@ -23,7 +23,11 @@ import { waEnv } from "@/lib/whatsapp/config";
 
 /** Marketing/follow-up sends honour the central DNC list. `bypassSuppression` is for
  *  internal/team alerts and genuinely transactional messages only. */
-export interface SendOpts { bypassSuppression?: boolean }
+export interface SendOpts {
+  bypassSuppression?: boolean;
+  /** WhatsApp QR line to send from (1 = main). Default: the line this contact last wrote to. */
+  waLine?: number;
+}
 const OPTED_OUT: SendResult = { ok: false, mock: false, suppressed: true, detail: "Contact has opted out (DNC list)" };
 
 export interface SendResult {
@@ -33,6 +37,21 @@ export interface SendResult {
   detail?: string;
   /** true → not sent because the contact is on the DNC list. */
   suppressed?: boolean;
+  /** WhatsApp QR line that actually sent it. */
+  waLine?: number;
+}
+
+/** The WhatsApp line a contact last messaged us on (sticky replies), or undefined. Never throws. */
+async function contactWaLine(to: string): Promise<number | undefined> {
+  try {
+    const digits = to.replace(/\D/g, "");
+    if (digits.length < 8) return undefined;
+    const { data } = await getDb().from("conversations").select("wa_line,contact_phone").eq("channel", "whatsapp").ilike("contact_phone", `%${digits.slice(-10)}`).order("last_message_at", { ascending: false }).limit(1);
+    const line = Number(data?.[0]?.wa_line);
+    return Number.isInteger(line) && line >= 1 ? line : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function twilioSend(params: {
@@ -84,7 +103,7 @@ export async function sendWhatsApp(to: string, body: string, opts: SendOpts = {}
   const env = await waEnv(); // CRM-saved WhatsApp settings override .env
   const provider = whatsappProvider(env);
   if (provider === "cloud") return sendWhatsAppCloud(to, body, env);
-  if (provider === "qr") return sendWhatsAppQr(to, body, env);
+  if (provider === "qr") return sendWhatsAppQr(to, body, env, opts.waLine ?? (await contactWaLine(to)));
   const from = env.TWILIO_WHATSAPP_FROM; // e.g. "whatsapp:+14155238886"
   const target = to.startsWith("whatsapp:") ? to : `whatsapp:${to}`;
   return twilioSend({ from, to: target, body, mockPrefix: "whatsapp" });
@@ -96,7 +115,7 @@ export async function sendWhatsAppMedia(to: string, mediaUrl: string, caption = 
   const env = await waEnv();
   const provider = whatsappProvider(env);
   if (provider === "cloud") return sendWhatsAppCloudMedia(to, mediaUrl, caption, env);
-  if (provider === "qr") return sendWhatsAppQrMedia(to, mediaUrl, caption, env);
+  if (provider === "qr") return sendWhatsAppQrMedia(to, mediaUrl, caption, env, opts.waLine ?? (await contactWaLine(to)));
   const from = env.TWILIO_WHATSAPP_FROM;
   const target = to.startsWith("whatsapp:") ? to : `whatsapp:${to}`;
   return twilioSend({ from, to: target, body: caption, mockPrefix: "whatsapp", mediaUrl });

@@ -41,6 +41,7 @@ export async function POST(req: NextRequest) {
     }
     if (!j.from || typeof j.body !== "string") return NextResponse.json({ ok: false, error: "bad_request" }, { status: 400 });
     const from = `+${j.from.replace(/\D/g, "")}`, id = j.id, media = j.media;
+    const waLine = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
     let text = j.body;
     await runAfterResponse(async () => {
       let mediaUrl: string | undefined;
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
         text = mediaLabel(media.kind ?? "document", text.startsWith("[") ? "" : text);
         mediaUrl = (await saveInboundMedia({ data: Buffer.from(media.b64, "base64"), mime: media.mime ?? "", filename: media.filename })) ?? undefined;
       }
-      await processInboundWhatsapp(from, text, id, mediaUrl);
+      await processInboundWhatsapp(from, text, id, mediaUrl, waLine);
     });
     return NextResponse.json({ ok: true });
   } catch (err) {

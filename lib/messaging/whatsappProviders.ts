@@ -10,6 +10,8 @@
 //            optional WHATSAPP_QR_BACKUP_URLS="http://localhost:4003,http://localhost:4004" — backup
 //            numbers (same secret). A send falls over to the next line only when the current one is
 //            not connected, has hit its daily cap, or can't be reached.
+//            optional WHATSAPP_QR_OUTBOUND_NUMBERS="9942000413,8909571577" — only these numbers start new
+//            conversations (alternating); other lines just receive chats and reply to their own contacts.
 //   twilio — existing Twilio sender (TWILIO_*), unchanged.
 //
 // Same convention as the rest of lib/messaging: real when configured, logged mock
@@ -100,7 +102,48 @@ export function isLineUnavailable(status: number, error: string): boolean {
   return status >= 500 && /not connected|daily cap|warm-up|internal_error/i.test(error);
 }
 
-async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, timeoutMs: number, mockLabel: string): Promise<SendResult> {
+/** Digits of the numbers allowed to START conversations (WHATSAPP_QR_OUTBOUND_NUMBERS), or [] = all lines. */
+export function outboundNumbers(env: NodeJS.ProcessEnv = process.env): string[] {
+  return (env.WHATSAPP_QR_OUTBOUND_NUMBERS ?? "").split(",").map((n) => n.replace(/\D/g, "")).filter((n) => n.length >= 8)
+    .map((n) => (n.length === 10 ? `91${n}` : n));
+}
+
+/**
+ * Lines to try for one send.
+ * - Reply to a contact (preferred line known): that line first, then the outbound lines.
+ * - New outreach: only the outbound lines, starting at `rotate` so sends alternate between them.
+ * `outbound` = line numbers allowed to start conversations (all lines when empty).
+ */
+export function orderedLines(lines: string[], preferred: number | undefined, outbound: number[], rotate = 0): { url: string; line: number }[] {
+  const all = lines.map((url, i) => ({ url, line: i + 1 }));
+  const allowed = outbound.length ? all.filter((l) => outbound.includes(l.line)) : all;
+  const start = allowed.length ? ((rotate % allowed.length) + allowed.length) % allowed.length : 0;
+  const rotated = [...allowed.slice(start), ...allowed.slice(0, start)];
+  const pref = preferred ? all.find((l) => l.line === preferred) : undefined;
+  if (pref) return [pref, ...rotated.filter((l) => l.line !== pref.line)];
+  return rotated.length ? rotated : all.slice(0, 1);
+}
+
+// Which number is linked on each line (from the QR service), cached briefly.
+let lineNumbers: { at: number; key: string; map: Map<number, string> } | null = null;
+async function linkedNumbers(lines: string[], secret: string): Promise<Map<number, string>> {
+  const key = lines.join("|");
+  if (lineNumbers && lineNumbers.key === key && Date.now() - lineNumbers.at < 60_000) return lineNumbers.map;
+  const map = new Map<number, string>();
+  await Promise.all(lines.map(async (url, i) => {
+    try {
+      const r = await fetch(`${url}/status`, { headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(3_000) });
+      const j = (await r.json().catch(() => ({}))) as { me?: string | null };
+      const digits = String(j.me ?? "").split(":")[0].split("@")[0].replace(/\D/g, "");
+      if (digits) map.set(i + 1, digits);
+    } catch { /* unreachable line: no number */ }
+  }));
+  lineNumbers = { at: Date.now(), key, map };
+  return map;
+}
+let rotateCounter = 0;
+
+async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, timeoutMs: number, mockLabel: string, preferredLine?: number): Promise<SendResult> {
   const lines = qrLines(env);
   const secret = env.WHATSAPP_QR_SECRET;
   if (!lines.length || !secret) {
@@ -108,7 +151,15 @@ async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, 
     return { ok: true, mock: true, detail: "logged (mock) — WhatsApp QR service not configured" };
   }
   let last = "";
-  for (const [i, base] of lines.entries()) {
+  // New outreach alternates between the numbers allowed to start chats; replies stick to the contact's line.
+  const allowNums = outboundNumbers(env);
+  let outbound: number[] = [];
+  if (allowNums.length && lines.length > 1) {
+    const linked = await linkedNumbers(lines, secret);
+    outbound = [...linked.entries()].filter(([, n]) => allowNums.includes(n)).map(([l]) => l);
+  }
+  const order = orderedLines(lines, preferredLine, outbound, preferredLine ? 0 : rotateCounter++);
+  for (const [i, { url: base, line }] of order.entries()) {
     let status = 0;
     let error = "";
     try {
@@ -121,7 +172,7 @@ async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, 
       status = res.status;
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
       if (res.ok && json.ok !== false) {
-        return { ok: true, mock: false, providerMessageId: json.id, ...(i > 0 ? { detail: `sent from backup line ${i + 1}` } : {}) };
+        return { ok: true, mock: false, providerMessageId: json.id, waLine: line, ...(i > 0 ? { detail: `sent from line ${line} (line ${order[0].line} unavailable)` } : {}) };
       }
       error = json.error ?? "send failed";
     } catch (err) {
@@ -129,14 +180,14 @@ async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, 
     }
     last = `qr ${status || "network"}: ${error}`;
     if (!isLineUnavailable(status, error)) break; // the recipient is the problem — another line won't help
-    if (i < lines.length - 1) console.warn(`[messaging:whatsapp-qr] line ${i + 1} unavailable (${error}) — trying line ${i + 2}`);
+    if (i < order.length - 1) console.warn(`[messaging:whatsapp-qr] line ${line} unavailable (${error}) — trying line ${order[i + 1].line}`);
   }
   console.error("[messaging:whatsapp-qr] send failed", last);
   return { ok: false, mock: false, detail: last };
 }
 
-export async function sendWhatsAppQr(to: string, body: string, env: NodeJS.ProcessEnv = process.env): Promise<SendResult> {
-  return qrSend(env, { to: waDigits(to), body }, 30_000, body);
+export async function sendWhatsAppQr(to: string, body: string, env: NodeJS.ProcessEnv = process.env, line?: number): Promise<SendResult> {
+  return qrSend(env, { to: waDigits(to), body }, 30_000, body, line);
 }
 
 // ── Media + templates ────────────────────────────────────────────────────────
@@ -165,8 +216,8 @@ export async function sendWhatsAppCloudMedia(to: string, mediaUrl: string, capti
   } catch (err) { return { ok: false, mock: false, detail: String(err) }; }
 }
 
-export async function sendWhatsAppQrMedia(to: string, mediaUrl: string, caption = "", env: NodeJS.ProcessEnv = process.env): Promise<SendResult> {
-  return qrSend(env, { to: waDigits(to), body: caption, mediaUrl, mediaKind: mediaKind(mediaUrl) }, 60_000, `media ${mediaUrl}`);
+export async function sendWhatsAppQrMedia(to: string, mediaUrl: string, caption = "", env: NodeJS.ProcessEnv = process.env, line?: number): Promise<SendResult> {
+  return qrSend(env, { to: waDigits(to), body: caption, mediaUrl, mediaKind: mediaKind(mediaUrl) }, 60_000, `media ${mediaUrl}`, line);
 }
 
 export async function sendWhatsAppCloudTemplate(to: string, name: string, language: string, params: string[], env: NodeJS.ProcessEnv = process.env): Promise<SendResult> {
