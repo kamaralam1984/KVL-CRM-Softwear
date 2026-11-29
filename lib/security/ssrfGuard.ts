@@ -48,3 +48,20 @@ export async function isSafeWebhookUrl(rawUrl: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Whether a bare hostname (e.g. a user-entered IMAP/SMTP server) resolves only to public
+ * addresses. Checks every A/AAAA record. Fails closed.
+ */
+export async function isSafePublicHost(rawHost: string): Promise<boolean> {
+  try {
+    const hostname = rawHost.trim().toLowerCase();
+    if (!/^[a-z0-9.-]+$/.test(hostname) || !hostname.includes(".")) return false;
+    if (hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".internal") || hostname.endsWith(".local")) return false;
+    const addrs = await lookup(hostname, { all: true });
+    return addrs.length > 0 && addrs.every((a) => !isPrivateOrLoopbackIp(a.address, a.family));
+  } catch (err) {
+    console.error("[security] isSafePublicHost resolution failed, treating as unsafe:", err instanceof Error ? err.message : err);
+    return false;
+  }
+}

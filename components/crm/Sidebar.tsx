@@ -5,7 +5,7 @@ import {
   GitBranch, MessageCircle, Mail, UserCheck, BarChart3, ChevronDown,
   Wallet, Zap, Brain, Settings, ChevronLeft, ChevronRight,
   LogOut, MapPin, Shield, Lock, Crown, Megaphone, Search, Share2, MessagesSquare, Headphones, ShoppingBag, Layout, Target, Gauge, Bot, FileText, Radar, Star,
-  GraduationCap, Users2, Webhook, ClipboardList, Video,
+  GraduationCap, Users2, Webhook, ClipboardList, Video, Inbox,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import type { PlanFeatureMap, FeatureKey } from "@/lib/superAdmin";
@@ -68,6 +68,7 @@ const menuSections: NavGroup[] = [
     items: [
       { id: "comms",      label: "Comms Hub",       icon: MessagesSquare },
       { id: "whatsapp",   label: "WhatsApp CRM",    icon: MessageCircle },
+      { id: "mail",       label: "Mail",            icon: Inbox },
       { id: "email",      label: "Email Marketing", icon: Mail },
       { id: "helpdesk",   label: "Helpdesk",        icon: Headphones },
     ],

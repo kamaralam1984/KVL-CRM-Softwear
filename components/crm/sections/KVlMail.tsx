@@ -1,745 +1,354 @@
 "use client";
-import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+// Mail — a Gmail-style inbox for the signed-in user's own connected mailbox(es) (IMAP/SMTP).
+// Folders · list (search, pages, star) · reading pane · compose/reply/forward. Messages are read
+// live from the mail server through lib/actions/mail.ts; nothing is stored in the CRM.
+// Layout: three panes on desktop; one pane at a time with back navigation on phones.
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Inbox, Star, Send, FileText, AlertTriangle, Trash2,
-  Search, Paperclip, Reply, ReplyAll, Forward, Archive,
-  ChevronDown, ChevronUp, X, Bold, Italic, Link2,
-  Plus, Tag, HardDrive, Check, MailOpen,
+  Inbox, Star, Send, FileText, AlertTriangle, Trash2, Archive, Folder, Search, RefreshCw, PenSquare,
+  Settings2, Paperclip, ChevronLeft, ChevronRight, Menu, X, Plus, Loader2,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { getAccessToken } from "@/lib/security/clientSession";
+import {
+  getMailAccounts, getMailFolders, getMailList, getMail, flagMail, moveMail,
+} from "@/lib/actions/mail";
+import {
+  formatAddress, prefixSubject,
+  type FolderRole, type MailAccountView, type MailFolder, type MailListPage, type MailMessage,
+} from "@/lib/mail/types";
+import MailAccountForm from "./mail/MailAccountForm";
+import MailReader, { type ReaderAction } from "./mail/MailReader";
+import MailCompose, { type ComposeDraft } from "./mail/MailCompose";
 
-/* ─── Types ─── */
-interface Email {
-  id: string;
-  from: string;
-  fromEmail: string;
-  to: string;
-  subject: string;
-  preview: string;
-  body: string;
-  time: string;
-  date: string;
-  unread: boolean;
-  starred: boolean;
-  hasAttachment: boolean;
-  folder: string;
-  thread?: ThreadMessage[];
+const ROLE_ICON: Record<FolderRole, typeof Inbox> = {
+  inbox: Inbox, starred: Star, sent: Send, drafts: FileText, junk: AlertTriangle, trash: Trash2, archive: Archive, other: Folder,
+};
+const LAST_ACCOUNT_KEY = "mail:lastAccount";
+
+function shortDate(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
-interface ThreadMessage {
-  id: string;
-  from: string;
-  fromEmail: string;
-  time: string;
-  body: string;
-  expanded: boolean;
+function quote(m: MailMessage): string {
+  const when = m.date ? new Date(m.date).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "";
+  const body = (m.text || "").split("\n").map((l) => `> ${l}`).join("\n");
+  return `\n\nOn ${when}, ${formatAddress(m.from)} wrote:\n${body}`;
 }
 
-/* ─── Demo Data ─── */
-const DEMO_EMAILS : Email[] = [];
-
-const FOLDERS = [
-  { id: "inbox", label: "Inbox", icon: Inbox },
-  { id: "starred", label: "Starred", icon: Star },
-  { id: "sent", label: "Sent", icon: Send },
-  { id: "drafts", label: "Drafts", icon: FileText },
-  { id: "spam", label: "Spam", icon: AlertTriangle },
-  { id: "trash", label: "Trash", icon: Trash2 },
-];
-
-const LABELS = [
-  { id: "work", label: "Work", color: "#D4AF37" },
-  { id: "personal", label: "Personal", color: "#00A86B" },
-  { id: "important", label: "Important", color: "#EF4444" },
-  { id: "followup", label: "Follow-up", color: "#8B5CF6" },
-];
-
-type FilterType = "all" | "unread" | "starred" | "attachments";
-
-/* ─── Avatar ─── */
-function Avatar({ name, size = 36 }: { name: string; size?: number }) {
-  const initials = name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase();
-  const colors = ["#D4AF37", "#00A86B", "#3B82F6", "#8B5CF6", "#EF4444", "#F59E0B", "#06B6D4"];
-  const idx = name.charCodeAt(0) % colors.length;
-  return (
-    <div
-      className="flex-shrink-0 flex items-center justify-center rounded-full font-bold text-white"
-      style={{ width: size, height: size, background: colors[idx], fontSize: size * 0.35 }}
-    >
-      {initials}
-    </div>
-  );
-}
-
-/* ─── Compose Modal ─── */
-interface ComposeData {
-  to: string;
-  cc: string;
-  bcc: string;
-  subject: string;
-  body: string;
-}
-
-function ComposeModal({
-  onClose,
-  onSend,
-  onSaveDraft,
-}: {
-  onClose: () => void;
-  onSend: (data: ComposeData) => void;
-  onSaveDraft: (data: ComposeData) => void;
-}) {
-  const [to, setTo] = useState("");
-  const [cc, setCc] = useState("");
-  const [bcc, setBcc] = useState("");
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
-  const [showCc, setShowCc] = useState(false);
-
-  return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 flex items-center justify-center"
-        style={{ background: "rgba(8,12,20,0.8)", backdropFilter: "blur(4px)" }}
-        onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          transition={{ duration: 0.2 }}
-          className="w-full max-w-2xl rounded-2xl border flex flex-col"
-          style={{ background: "#0d1424", borderColor: "rgba(255,255,255,0.08)", maxHeight: "90vh" }}
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: "rgba(255,255,255,0.07)" }}>
-            <span className="text-sm font-semibold text-slate-200">New Message</span>
-            <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10 transition-colors text-slate-400 hover:text-white">
-              <X size={16} />
-            </button>
-          </div>
-
-          {/* Fields */}
-          <div className="flex-1 overflow-y-auto">
-            {[
-              { label: "To", value: to, setter: setTo, placeholder: "recipient@example.com" },
-            ].map((f) => (
-              <div key={f.label} className="flex items-center gap-3 px-5 py-3 border-b" style={{ borderColor: "rgba(255,255,255,0.05)" }}>
-                <span className="text-xs text-slate-500 w-12">{f.label}</span>
-                <input
-                  value={f.value}
-                  onChange={(e) => f.setter(e.target.value)}
-                  placeholder={f.placeholder}
-                  className="flex-1 bg-transparent text-sm text-slate-200 outline-none placeholder-slate-600"
-                />
-                <button onClick={() => setShowCc(!showCc)} className="text-xs text-slate-500 hover:text-slate-300 transition-colors">
-                  CC BCC
-                </button>
-              </div>
-            ))}
-
-            <AnimatePresence>
-              {showCc && (
-                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
-                  {[
-                    { label: "CC", value: cc, setter: setCc },
-                    { label: "BCC", value: bcc, setter: setBcc },
-                  ].map((f) => (
-                    <div key={f.label} className="flex items-center gap-3 px-5 py-3 border-b" style={{ borderColor: "rgba(255,255,255,0.05)" }}>
-                      <span className="text-xs text-slate-500 w-12">{f.label}</span>
-                      <input
-                        value={f.value}
-                        onChange={(e) => f.setter(e.target.value)}
-                        className="flex-1 bg-transparent text-sm text-slate-200 outline-none placeholder-slate-600"
-                      />
-                    </div>
-                  ))}
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <div className="flex items-center gap-3 px-5 py-3 border-b" style={{ borderColor: "rgba(255,255,255,0.05)" }}>
-              <span className="text-xs text-slate-500 w-12">Subject</span>
-              <input
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Email subject"
-                className="flex-1 bg-transparent text-sm text-slate-200 outline-none placeholder-slate-600"
-              />
-            </div>
-
-            <textarea
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Write your message..."
-              className="w-full px-5 py-4 bg-transparent text-sm text-slate-300 outline-none placeholder-slate-600 resize-none"
-              style={{ minHeight: 220 }}
-            />
-
-            {/* Formatting bar */}
-            <div className="flex items-center gap-1 px-5 pb-3">
-              {[
-                { icon: Bold, label: "Bold" },
-                { icon: Italic, label: "Italic" },
-                { icon: Link2, label: "Link" },
-                { icon: Paperclip, label: "Attach" },
-              ].map(({ icon: Icon, label }) => (
-                <button key={label} title={label} className="p-1.5 rounded text-slate-500 hover:text-slate-300 hover:bg-white/[0.06] transition-colors">
-                  <Icon size={14} />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Footer */}
-          <div className="flex items-center justify-between px-5 py-4 border-t" style={{ borderColor: "rgba(255,255,255,0.07)" }}>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  if (!to.trim()) return;
-                  onSend({ to, cc, bcc, subject, body });
-                }}
-                disabled={!to.trim()}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-black transition-all hover:opacity-90 disabled:opacity-40"
-                style={{ background: "linear-gradient(135deg,#D4AF37,#B8963E)" }}>
-                <Send size={14} />
-                Send
-              </button>
-              <button
-                onClick={() => onSaveDraft({ to, cc, bcc, subject, body })}
-                className="px-3 py-2 rounded-lg text-xs text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors">
-                Save Draft
-              </button>
-            </div>
-            <button onClick={onClose} className="p-1.5 rounded-lg text-slate-600 hover:text-rose-400 hover:bg-rose-500/10 transition-colors">
-              <Trash2 size={15} />
-            </button>
-          </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
-  );
-}
-
-/* ─── Email Row ─── */
-function EmailRow({
-  email,
-  selected,
-  onClick,
-}: {
-  email: Email;
-  selected: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <motion.button
-      whileHover={{ backgroundColor: "rgba(255,255,255,0.04)" }}
-      onClick={onClick}
-      className="w-full text-left px-4 py-3 relative flex items-start gap-3 transition-colors border-b"
-      style={{
-        borderColor: "rgba(255,255,255,0.04)",
-        borderLeft: selected ? "3px solid #D4AF37" : "3px solid transparent",
-        background: selected ? "rgba(212,175,55,0.06)" : undefined,
-      }}
-    >
-      <Avatar name={email.from} size={36} />
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between mb-0.5">
-          <span className={`text-sm truncate ${email.unread ? "font-bold text-slate-100" : "font-medium text-slate-300"}`}>
-            {email.from}
-          </span>
-          <div className="flex items-center gap-1.5 ml-2 flex-shrink-0">
-            {email.hasAttachment && <Paperclip size={11} className="text-slate-500" />}
-            {email.starred && <Star size={11} style={{ color: "#D4AF37" }} fill="#D4AF37" />}
-            <span className="text-[11px] text-slate-500">{email.time}</span>
-          </div>
-        </div>
-        <p className={`text-xs truncate mb-0.5 ${email.unread ? "font-semibold text-slate-200" : "text-slate-400"}`}>
-          {email.subject}
-        </p>
-        <p className="text-[11px] text-slate-600 truncate">{email.preview}</p>
-      </div>
-      {email.unread && (
-        <div className="absolute left-1.5 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full" style={{ background: "#D4AF37" }} />
-      )}
-    </motion.button>
-  );
-}
-
-/* ─── Email Preview ─── */
-function EmailPreview({
-  email,
-  onReply,
-  onSendReply,
-  onArchive,
-  onDelete,
-  onToggleStar,
-}: {
-  email: Email;
-  onReply: () => void;
-  onSendReply: (text: string) => void;
-  onArchive: () => void;
-  onDelete: () => void;
-  onToggleStar: () => void;
-}) {
-  const [threadExpanded, setThreadExpanded] = useState<Record<string, boolean>>({});
-  const [replyText, setReplyText] = useState("");
-
-  const toggleThread = (id: string) =>
-    setThreadExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
-
-  const handleSendReply = () => {
-    if (!replyText.trim()) return;
-    onSendReply(replyText);
-    setReplyText("");
-  };
-
-  const actions = [
-    { icon: Reply, label: "Reply", onClick: onReply },
-    { icon: ReplyAll, label: "Reply All", onClick: onReply },
-    { icon: Forward, label: "Forward", onClick: onReply },
-    { icon: Archive, label: "Archive", onClick: onArchive },
-    { icon: Trash2, label: "Delete", onClick: onDelete },
-    { icon: Star, label: "Star", onClick: onToggleStar },
-  ];
-
-  return (
-    <div className="flex flex-col h-full">
-      {/* Email Header */}
-      <div className="px-6 pt-6 pb-4 border-b flex-shrink-0" style={{ borderColor: "rgba(255,255,255,0.07)" }}>
-        <h2 className="text-lg font-bold text-slate-100 mb-3 leading-snug">{email.subject}</h2>
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <Avatar name={email.from} size={40} />
-            <div>
-              <p className="text-sm font-semibold text-slate-200">{email.from}</p>
-              <p className="text-xs text-slate-500">{email.fromEmail}</p>
-              <p className="text-xs text-slate-600 mt-0.5">To: {email.to} · {email.date}, {email.time}</p>
-            </div>
-          </div>
-          {/* Action buttons */}
-          <div className="flex items-center gap-1 flex-shrink-0">
-            {actions.map(({ icon: Icon, label, onClick }) => (
-              <button
-                key={label}
-                title={label}
-                onClick={onClick}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.08] transition-colors"
-              >
-                <Icon size={15} />
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Email Body + Thread */}
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-        {/* Main body */}
-        <div className="text-sm text-slate-300 leading-relaxed whitespace-pre-line">
-          {email.body}
-        </div>
-
-        {/* Thread messages */}
-        {email.thread && email.thread.length > 0 && (
-          <div className="space-y-3 mt-6">
-            <div className="flex items-center gap-2">
-              <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.06)" }} />
-              <span className="text-[11px] text-slate-600 px-2">{email.thread.length} earlier message{email.thread.length > 1 ? "s" : ""}</span>
-              <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.06)" }} />
-            </div>
-            {email.thread.map((msg) => {
-              const expanded = threadExpanded[msg.id] ?? false;
-              return (
-                <div
-                  key={msg.id}
-                  className="rounded-xl border"
-                  style={{ background: "rgba(255,255,255,0.03)", borderColor: "rgba(255,255,255,0.07)" }}
-                >
-                  <button
-                    className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-white/[0.03] transition-colors rounded-xl"
-                    onClick={() => toggleThread(msg.id)}
-                  >
-                    <Avatar name={msg.from} size={28} />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-300">{msg.from}</span>
-                        <span className="text-[11px] text-slate-600">{msg.time}</span>
-                      </div>
-                      {!expanded && (
-                        <p className="text-[11px] text-slate-500 truncate">{msg.body.slice(0, 80)}…</p>
-                      )}
-                    </div>
-                    {expanded ? <ChevronUp size={13} className="text-slate-600 flex-shrink-0" /> : <ChevronDown size={13} className="text-slate-600 flex-shrink-0" />}
-                  </button>
-                  <AnimatePresence>
-                    {expanded && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.18 }}
-                        className="overflow-hidden"
-                      >
-                        <p className="px-4 pb-4 pt-1 text-sm text-slate-400 leading-relaxed">{msg.body}</p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Reply Box */}
-      <div className="flex-shrink-0 px-6 py-4 border-t" style={{ borderColor: "rgba(255,255,255,0.07)" }}>
-        <div className="rounded-xl border" style={{ background: "rgba(255,255,255,0.03)", borderColor: "rgba(255,255,255,0.08)" }}>
-          <textarea
-            value={replyText}
-            onChange={(e) => setReplyText(e.target.value)}
-            placeholder={`Reply to ${email.from}…`}
-            className="w-full px-4 pt-3 pb-2 bg-transparent text-sm text-slate-300 outline-none placeholder-slate-600 resize-none rounded-t-xl"
-            rows={3}
-          />
-          <div className="flex items-center justify-between px-3 pb-3 pt-1">
-            <div className="flex items-center gap-1">
-              {[Bold, Italic, Link2, Paperclip].map((Icon, i) => (
-                <button key={i} className="p-1.5 rounded text-slate-600 hover:text-slate-400 transition-colors">
-                  <Icon size={13} />
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={handleSendReply}
-              disabled={!replyText.trim()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-black transition-all hover:opacity-90 disabled:opacity-40"
-              style={{ background: "linear-gradient(135deg,#D4AF37,#B8963E)" }}
-            >
-              <Send size={12} />
-              Send
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ─── Main Component ─── */
 export default function KVlMail() {
-  const [emails, setEmails] = useState<Email[]>(DEMO_EMAILS);
-  const [activeFolder, setActiveFolder] = useState("inbox");
-  const [selectedEmailId, setSelectedEmailId] = useState<string>("1");
-  const [filter, setFilter] = useState<FilterType>("all");
+  const [accounts, setAccounts] = useState<MailAccountView[] | null>(null);
+  const [accountId, setAccountId] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [view, setView] = useState<"mail" | "settings" | "add">("mail");
+
+  const [folders, setFolders] = useState<MailFolder[]>([]);
+  const [folder, setFolder] = useState("INBOX");
+  const [foldersError, setFoldersError] = useState("");
+
+  const [list, setList] = useState<MailListPage | null>(null);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState("");
+  const [page, setPage] = useState(0);
+  const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [composing, setComposing] = useState(false);
 
-  const selectedEmail = emails.find((e) => e.id === selectedEmailId) ?? null;
+  const [openUid, setOpenUid] = useState<number | null>(null);
+  const [msg, setMsg] = useState<MailMessage | null>(null);
+  const [msgLoading, setMsgLoading] = useState(false);
+  const [msgError, setMsgError] = useState("");
+  const [busyAction, setBusyAction] = useState<ReaderAction | null>(null);
 
-  const inboxUnreadCount = emails.filter((e) => e.folder === "inbox" && e.unread).length;
-  const draftsCount = emails.filter((e) => e.folder === "drafts").length;
+  const [compose, setCompose] = useState<ComposeDraft | null>(null);
+  const [toast, setToast] = useState("");
+  const [navOpen, setNavOpen] = useState(false);
+  const listReq = useRef(0);
+  const msgReq = useRef(0);
 
-  function handleComposeSend(data: ComposeData) {
-    const newEmail: Email = {
-      id: `sent-${Date.now()}`,
-      from: "You",
-      fromEmail: "me@kvlcrm.com",
-      to: data.to,
-      subject: data.subject || "(no subject)",
-      preview: data.body.slice(0, 120),
-      body: data.body,
-      time: "Just now",
-      date: "Today",
-      unread: false,
-      starred: false,
-      hasAttachment: false,
-      folder: "sent",
-    };
-    setEmails((prev) => [newEmail, ...prev]);
-    setComposing(false);
+  const account = accounts?.find((a) => a.id === accountId);
+
+  // ── accounts ──
+  const loadAccounts = useCallback(async (select?: string) => {
+    const r = await getMailAccounts(getAccessToken()).catch(() => null);
+    if (!r || !r.ok) { setLoadError(r?.error ?? "Couldn't load your mailboxes."); setAccounts([]); return; }
+    setLoadError("");
+    setAccounts(r.data);
+    let saved = "";
+    try { saved = localStorage.getItem(LAST_ACCOUNT_KEY) ?? ""; } catch { /* ignore */ }
+    const pick = select ?? (r.data.some((a) => a.id === saved) ? saved : r.data[0]?.id ?? "");
+    setAccountId(pick);
+    if (r.data.length === 0) setView("add");
+  }, []);
+  useEffect(() => { const t = setTimeout(() => loadAccounts(), 0); return () => clearTimeout(t); }, [loadAccounts]);
+  useEffect(() => { if (accountId) { try { localStorage.setItem(LAST_ACCOUNT_KEY, accountId); } catch { /* ignore */ } } }, [accountId]);
+
+  // ── folders ──
+  const loadFolders = useCallback(async () => {
+    if (!accountId) return;
+    const r = await getMailFolders(accountId, getAccessToken()).catch(() => null);
+    if (!r || !r.ok) { setFoldersError(r?.error ?? "Couldn't load folders."); return; }
+    setFoldersError("");
+    setFolders(r.data);
+  }, [accountId]);
+  useEffect(() => {
+    if (!accountId) return;
+    const t = setTimeout(() => { setFolder("INBOX"); setPage(0); setOpenUid(null); setMsg(null); loadFolders(); }, 0);
+    return () => clearTimeout(t);
+  }, [accountId, loadFolders]);
+
+  // ── list (stale responses are ignored) ──
+  const loadList = useCallback(async (quiet = false) => {
+    if (!accountId) return;
+    const id = ++listReq.current;
+    if (!quiet) { setListLoading(true); setListError(""); }
+    const r = await getMailList(accountId, folder, page, search || undefined, getAccessToken()).catch(() => null);
+    if (id !== listReq.current) return;
+    setListLoading(false);
+    if (!r || !r.ok) { if (!quiet) setListError(r?.error ?? "Couldn't load emails."); return; }
+    setList(r.data);
+  }, [accountId, folder, page, search]);
+  useEffect(() => { const t = setTimeout(() => loadList(), 0); return () => clearTimeout(t); }, [loadList]);
+
+  // Debounced search.
+  useEffect(() => {
+    const t = setTimeout(() => { if (query.trim() !== search) { setSearch(query.trim()); setPage(0); } }, 450);
+    return () => clearTimeout(t);
+  }, [query, search]);
+
+  // Quiet refresh every minute while the tab is visible.
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") { loadList(true); loadFolders(); } }, 60_000);
+    return () => clearInterval(t);
+  }, [loadList, loadFolders]);
+
+  const flash = (t: string) => { setToast(t); setTimeout(() => setToast(""), 3500); };
+
+  // ── open message ──
+  async function open(uid: number) {
+    const id = ++msgReq.current;
+    setOpenUid(uid); setMsg(null); setMsgError(""); setMsgLoading(true);
+    const r = await getMail(accountId, folder, uid, getAccessToken()).catch(() => null);
+    if (id !== msgReq.current) return;
+    setMsgLoading(false);
+    if (!r || !r.ok) { setMsgError(r?.error ?? "Couldn't open this email."); return; }
+    setMsg(r.data);
+    setList((l) => l && { ...l, items: l.items.map((x) => (x.uid === uid ? { ...x, seen: true } : x)) });
+    setFolders((fs) => fs.map((f) => (f.path === folder && f.unseen > 0 && list?.items.find((x) => x.uid === uid && !x.seen) ? { ...f, unseen: f.unseen - 1 } : f)));
   }
 
-  function handleComposeSaveDraft(data: ComposeData) {
-    const draftEmail: Email = {
-      id: `draft-${Date.now()}`,
-      from: "You",
-      fromEmail: "me@kvlcrm.com",
-      to: data.to,
-      subject: data.subject || "(no subject)",
-      preview: data.body.slice(0, 120),
-      body: data.body,
-      time: "Just now",
-      date: "Today",
-      unread: false,
-      starred: false,
-      hasAttachment: false,
-      folder: "drafts",
-    };
-    setEmails((prev) => [draftEmail, ...prev]);
-    setComposing(false);
+  async function toggleStar(uid: number, on: boolean) {
+    setList((l) => l && { ...l, items: l.items.map((x) => (x.uid === uid ? { ...x, flagged: on } : x)) });
+    if (msg?.uid === uid) setMsg({ ...msg, flagged: on });
+    const r = await flagMail(accountId, folder, [uid], "flagged", on, getAccessToken()).catch(() => null);
+    if (!r || !r.ok) {
+      setList((l) => l && { ...l, items: l.items.map((x) => (x.uid === uid ? { ...x, flagged: !on } : x)) });
+      if (msg?.uid === uid) setMsg({ ...msg, flagged: !on });
+      flash(r?.error ?? "Couldn't update the star.");
+    }
   }
 
-  function handleSendReply(id: string, text: string) {
-    setEmails((prev) =>
-      prev.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              thread: [
-                ...(e.thread ?? []),
-                { id: `reply-${Date.now()}`, from: "You", fromEmail: "me@kvlcrm.com", time: "Just now", body: text, expanded: true },
-              ],
-            }
-          : e
-      )
+  async function action(a: ReaderAction) {
+    if (!msg) return;
+    const me = account?.email.toLowerCase() ?? "";
+    if (a === "reply" || a === "replyAll") {
+      const replyTo = msg.replyTo.length ? msg.replyTo : [msg.from];
+      const cc = a === "replyAll" ? [...msg.to, ...msg.cc].filter((x) => x.address.toLowerCase() !== me && !replyTo.some((r) => r.address === x.address)) : [];
+      setCompose({
+        to: replyTo.map(formatAddress).join(", "), cc: cc.map(formatAddress).join(", "), bcc: "",
+        subject: prefixSubject("Re", msg.subject), text: quote(msg),
+        inReplyTo: msg.messageId, references: [...msg.references, msg.messageId].filter(Boolean), replyFolder: msg.folder, replyUid: msg.uid,
+      });
+      return;
+    }
+    if (a === "forward") {
+      const head = `\n\n---------- Forwarded message ----------\nFrom: ${formatAddress(msg.from)}\nDate: ${msg.date ? new Date(msg.date).toLocaleString("en-IN") : ""}\nSubject: ${msg.subject}\nTo: ${msg.to.map(formatAddress).join(", ")}\n\n`;
+      setCompose({ to: "", cc: "", bcc: "", subject: prefixSubject("Fwd", msg.subject), text: head + (msg.text || "") });
+      return;
+    }
+    if (a === "star") { toggleStar(msg.uid, !msg.flagged); return; }
+    setBusyAction(a);
+    try {
+      if (a === "unread") {
+        const r = await flagMail(accountId, folder, [msg.uid], "seen", false, getAccessToken());
+        if (!r.ok) throw new Error(r.error);
+        setList((l) => l && { ...l, items: l.items.map((x) => (x.uid === msg.uid ? { ...x, seen: false } : x)) });
+        setOpenUid(null); setMsg(null);
+        return;
+      }
+      const r = await moveMail(accountId, folder, [msg.uid], { role: a === "archive" ? "archive" : "trash" }, getAccessToken());
+      if (!r.ok) throw new Error(r.error);
+      setList((l) => l && { ...l, items: l.items.filter((x) => x.uid !== msg.uid), total: Math.max(0, l.total - 1) });
+      flash(r.data === "deleted" ? "Deleted forever." : a === "archive" ? "Archived." : "Moved to Trash.");
+      setOpenUid(null); setMsg(null);
+      loadFolders();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "That didn't work.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  // ── render ──
+  if (accounts === null) {
+    return <div className="h-full grid place-items-center text-slate-500" role="status"><Loader2 className="animate-spin" size={22} aria-hidden /><span className="sr-only">Loading mail…</span></div>;
+  }
+  if (view === "add" || view === "settings" || !account) {
+    return (
+      <div className="h-full overflow-y-auto">
+        {loadError && <p role="alert" className="m-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{loadError}</p>}
+        <MailAccountForm
+          key={view === "settings" ? account?.id : "new"}
+          account={view === "settings" ? account : undefined}
+          onSaved={(id) => { setView("mail"); loadAccounts(id); }}
+          onRemoved={() => { setView("mail"); loadAccounts(); }}
+          onCancel={accounts.length ? () => setView("mail") : undefined}
+        />
+      </div>
     );
   }
 
-  function handleArchive(id: string) {
-    setEmails((prev) => prev.filter((e) => e.id !== id));
-  }
+  const folderList = (
+    <nav aria-label="Mail folders" className="flex flex-col gap-1 p-3">
+      <button type="button" onClick={() => { setCompose({ to: "", cc: "", bcc: "", subject: "", text: "" }); setNavOpen(false); }}
+        className="min-h-[48px] mb-2 rounded-2xl bg-[#c9a84c] text-[#0b0f17] text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#d6b75c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9a84c]/60">
+        <PenSquare size={16} aria-hidden /> Compose
+      </button>
+      {accounts.length > 1 && (
+        <label className="block mb-2">
+          <span className="sr-only">Mailbox</span>
+          <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="w-full min-h-[44px] rounded-xl bg-white/[0.03] border border-white/[0.08] px-2 text-xs text-slate-200">
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.label || a.email}</option>)}
+          </select>
+        </label>
+      )}
+      {foldersError && <p className="text-[11px] text-rose-300 px-2">{foldersError}</p>}
+      {(folders.length ? folders : [{ path: "INBOX", name: "Inbox", role: "inbox" as FolderRole, unseen: 0, total: 0 }]).map((f) => {
+        const Icon = ROLE_ICON[f.role];
+        const active = f.path === folder;
+        return (
+          <button key={f.path} type="button" aria-current={active ? "page" : undefined}
+            onClick={() => { setFolder(f.path); setPage(0); setOpenUid(null); setMsg(null); setQuery(""); setSearch(""); setNavOpen(false); }}
+            className={cn("min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-sm text-left transition-colors",
+              active ? "bg-[#c9a84c]/15 text-[#e6c870] font-semibold" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200")}>
+            <Icon size={16} aria-hidden />
+            <span className="flex-1 truncate">{f.name}</span>
+            {f.unseen > 0 && <span className="text-[11px] font-bold">{f.unseen}</span>}
+          </button>
+        );
+      })}
+      <div className="mt-3 pt-3 border-t border-white/[0.06] flex flex-col gap-1">
+        <button type="button" onClick={() => { setView("settings"); setNavOpen(false); }} className="min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-sm text-slate-500 hover:bg-white/[0.04] hover:text-slate-300"><Settings2 size={16} aria-hidden /> Mailbox settings</button>
+        <button type="button" onClick={() => { setView("add"); setNavOpen(false); }} className="min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-sm text-slate-500 hover:bg-white/[0.04] hover:text-slate-300"><Plus size={16} aria-hidden /> Add mailbox</button>
+      </div>
+    </nav>
+  );
 
-  function handleDelete(id: string) {
-    setEmails((prev) => prev.filter((e) => e.id !== id));
-  }
-
-  function handleToggleStar(id: string) {
-    setEmails((prev) => prev.map((e) => (e.id === id ? { ...e, starred: !e.starred } : e)));
-  }
-
-  const filteredEmails = emails.filter((e) => {
-    if (activeFolder === "starred") return e.starred;
-    if (activeFolder !== "inbox") return false;
-    if (filter === "unread") return e.unread;
-    if (filter === "starred") return e.starred;
-    if (filter === "attachments") return e.hasAttachment;
-    if (search) {
-      const q = search.toLowerCase();
-      return (
-        e.from.toLowerCase().includes(q) ||
-        e.subject.toLowerCase().includes(q) ||
-        e.preview.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
-
-  const FILTER_CHIPS: { id: FilterType; label: string }[] = [
-    { id: "all", label: "All" },
-    { id: "unread", label: "Unread" },
-    { id: "starred", label: "Starred" },
-    { id: "attachments", label: "Attachments" },
-  ];
-
-  const storagePercent = (4.2 / 15) * 100;
+  const currentFolder = folders.find((f) => f.path === folder);
+  const pages = list ? Math.max(1, Math.ceil(list.total / list.pageSize)) : 1;
+  const showReaderOnMobile = openUid !== null;
 
   return (
-    <div className="flex h-full w-full overflow-hidden" style={{ background: "#080c14" }}>
-      {/* ── Left Sidebar ── */}
-      <div
-        className="flex-shrink-0 flex flex-col border-r"
-        style={{ width: 180, background: "rgba(13,20,36,0.95)", borderColor: "rgba(255,255,255,0.06)" }}
-      >
-        {/* Compose */}
-        <div className="px-3 pt-4 pb-3">
-          <button
-            onClick={() => setComposing(true)}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold text-black transition-all hover:opacity-90 hover:scale-[1.02]"
-            style={{ background: "linear-gradient(135deg,#D4AF37,#B8963E)", boxShadow: "0 4px 16px rgba(212,175,55,0.3)" }}
-          >
-            <Plus size={15} />
-            Compose
+    <div className="h-full flex bg-[#080c14] text-slate-200 relative">
+      {/* folders: column on desktop, drawer on phones */}
+      <aside className="hidden lg:block w-60 shrink-0 border-r border-white/[0.06] overflow-y-auto">{folderList}</aside>
+      {navOpen && (
+        <div className="lg:hidden fixed inset-0 z-[110] flex" role="dialog" aria-modal="true" aria-label="Mail folders">
+          <div className="w-72 max-w-[85vw] h-full bg-[#0d1420] overflow-y-auto border-r border-white/[0.08] pt-[env(safe-area-inset-top)]">
+            <div className="flex justify-end p-1"><button type="button" onClick={() => setNavOpen(false)} aria-label="Close folders" className="h-11 w-11 grid place-items-center text-slate-400"><X size={18} aria-hidden /></button></div>
+            {folderList}
+          </div>
+          <button type="button" aria-label="Close folders" className="flex-1 bg-black/50" onClick={() => setNavOpen(false)} />
+        </div>
+      )}
+
+      {/* list */}
+      <section aria-label={currentFolder?.name ?? "Inbox"} className={cn("flex-1 lg:flex-none lg:w-[380px] xl:w-[440px] min-w-0 flex flex-col border-r border-white/[0.06]", showReaderOnMobile && "hidden lg:flex")}>
+        <div className="flex items-center gap-1 p-2 border-b border-white/[0.06]">
+          <button type="button" onClick={() => setNavOpen(true)} aria-label="Folders" className="lg:hidden h-11 w-11 grid place-items-center rounded-xl text-slate-400"><Menu size={18} aria-hidden /></button>
+          <div className="relative flex-1">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden />
+            <label htmlFor="mail-search" className="sr-only">Search mail</label>
+            <input id="mail-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${currentFolder?.name ?? "mail"}`}
+              className="w-full min-h-[44px] rounded-xl bg-white/[0.04] border border-white/[0.06] pl-9 pr-3 text-sm placeholder:text-slate-600 focus:outline-none focus-visible:border-[#c9a84c]/50" />
+          </div>
+          <button type="button" onClick={() => { loadList(); loadFolders(); }} aria-label="Refresh" className="h-11 w-11 grid place-items-center rounded-xl text-slate-400 hover:text-white">
+            <RefreshCw size={16} className={listLoading ? "animate-spin" : ""} aria-hidden />
           </button>
         </div>
 
-        {/* Folders */}
-        <nav className="flex-1 px-2 overflow-y-auto">
-          <p className="text-[9px] font-bold uppercase tracking-widest text-slate-600 px-2 mb-1.5">Folders</p>
-          {FOLDERS.map(({ id, label, icon: Icon }) => {
-            const active = activeFolder === id;
-            const badgeCount = id === "inbox" ? inboxUnreadCount : id === "drafts" ? draftsCount : 0;
-            return (
-              <button
-                key={id}
-                onClick={() => setActiveFolder(id)}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg mb-0.5 transition-colors text-left"
-                style={{
-                  background: active ? "rgba(212,175,55,0.1)" : undefined,
-                  color: active ? "#D4AF37" : "#94a3b8",
-                }}
-              >
-                <Icon size={14} className="flex-shrink-0" style={{ color: active ? "#D4AF37" : undefined }} />
-                <span className="flex-1 text-xs font-medium truncate">{label}</span>
-                {badgeCount > 0 && id === "inbox" && (
-                  <span className="text-[10px] font-bold px-1.5 rounded-full" style={{ background: "rgba(212,175,55,0.15)", color: "#D4AF37" }}>
-                    {badgeCount}
-                  </span>
-                )}
-                {id === "drafts" && badgeCount > 0 && (
-                  <span className="text-[10px] font-bold px-1.5 rounded-full" style={{ background: "rgba(255,255,255,0.07)", color: "#64748b" }}>
-                    {badgeCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-
-          {/* Labels */}
-          <p className="text-[9px] font-bold uppercase tracking-widest text-slate-600 px-2 mt-4 mb-1.5">Labels</p>
-          {LABELS.map(({ id, label, color }) => (
-            <button
-              key={id}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg mb-0.5 transition-colors hover:bg-white/[0.04]"
-            >
-              <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} />
-              <span className="text-xs text-slate-400">{label}</span>
-            </button>
-          ))}
-        </nav>
-
-        {/* Storage bar */}
-        <div className="px-3 pb-4">
-          <div className="flex items-center gap-1.5 mb-1.5">
-            <HardDrive size={11} className="text-slate-600" />
-            <span className="text-[10px] text-slate-600">4.2 GB of 15 GB used</span>
-          </div>
-          <div className="h-1 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
-            <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${storagePercent}%` }}
-              transition={{ duration: 0.8, ease: "easeOut", delay: 0.3 }}
-              className="h-full rounded-full"
-              style={{ background: "linear-gradient(90deg,#00A86B,#D4AF37)" }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* ── Middle Email List ── */}
-      <div
-        className="flex-shrink-0 flex flex-col border-r"
-        style={{ width: 320, borderColor: "rgba(255,255,255,0.06)", background: "rgba(10,15,26,0.9)" }}
-      >
-        {/* Search */}
-        <div className="px-3 pt-4 pb-2 flex-shrink-0">
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.07)" }}>
-            <Search size={13} className="text-slate-500 flex-shrink-0" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search mail…"
-              className="flex-1 bg-transparent text-xs text-slate-300 outline-none placeholder-slate-600"
-            />
-            {search && (
-              <button onClick={() => setSearch("")} className="text-slate-600 hover:text-slate-400">
-                <X size={11} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Filter chips */}
-        <div className="flex gap-1.5 px-3 pb-2 flex-shrink-0 overflow-x-auto">
-          {FILTER_CHIPS.map(({ id, label }) => (
-            <button
-              key={id}
-              onClick={() => setFilter(id)}
-              className="flex-shrink-0 text-[11px] px-2.5 py-1 rounded-full font-medium transition-all"
-              style={{
-                background: filter === id ? "rgba(212,175,55,0.15)" : "rgba(255,255,255,0.05)",
-                color: filter === id ? "#D4AF37" : "#64748b",
-                border: filter === id ? "1px solid rgba(212,175,55,0.3)" : "1px solid rgba(255,255,255,0.06)",
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {/* Email list */}
-        <div className="flex-1 overflow-y-auto">
-          <AnimatePresence>
-            {filteredEmails.map((email, i) => (
-              <motion.div
-                key={email.id}
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-                transition={{ duration: 0.15, delay: i * 0.03 }}
-              >
-                <EmailRow
-                  email={email}
-                  selected={selectedEmailId === email.id}
-                  onClick={() => setSelectedEmailId(email.id)}
-                />
-              </motion.div>
-            ))}
-          </AnimatePresence>
-
-          {filteredEmails.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-16 text-center px-6">
-              <MailOpen size={32} className="text-slate-700 mb-3" />
-              <p className="text-sm text-slate-600">No emails found</p>
-            </div>
-          )}
-
-          {/* Load more */}
-          {filteredEmails.length > 0 && (
-            <button className="w-full py-3 text-xs text-slate-600 hover:text-slate-400 transition-colors flex items-center justify-center gap-1.5">
-              <ChevronDown size={13} />
-              Load more
-            </button>
+        <div className="flex items-center justify-between px-3 py-1.5 text-[11px] text-slate-500 border-b border-white/[0.04]">
+          <span className="truncate">{account.email}{search ? ` · results for “${search}”` : ""}</span>
+          {list && list.total > 0 && (
+            <span className="flex items-center gap-1 shrink-0">
+              {list.page * list.pageSize + 1}–{Math.min(list.total, (list.page + 1) * list.pageSize)} of {list.total}
+              <button type="button" disabled={page === 0 || listLoading} onClick={() => setPage(page - 1)} aria-label="Newer" className="h-9 w-9 grid place-items-center rounded-lg disabled:opacity-30 hover:bg-white/[0.05]"><ChevronLeft size={14} aria-hidden /></button>
+              <button type="button" disabled={page + 1 >= pages || listLoading} onClick={() => setPage(page + 1)} aria-label="Older" className="h-9 w-9 grid place-items-center rounded-lg disabled:opacity-30 hover:bg-white/[0.05]"><ChevronRight size={14} aria-hidden /></button>
+            </span>
           )}
         </div>
-      </div>
 
-      {/* ── Right Email Preview ── */}
-      <div className="flex-1 min-w-0 flex flex-col" style={{ background: "#080c14" }}>
-        {selectedEmail ? (
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={selectedEmail.id}
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -8 }}
-              transition={{ duration: 0.18 }}
-              className="h-full"
-            >
-              <EmailPreview
-                email={selectedEmail}
-                onReply={() => setComposing(true)}
-                onSendReply={(text) => handleSendReply(selectedEmail.id, text)}
-                onArchive={() => handleArchive(selectedEmail.id)}
-                onDelete={() => handleDelete(selectedEmail.id)}
-                onToggleStar={() => handleToggleStar(selectedEmail.id)}
-              />
-            </motion.div>
-          </AnimatePresence>
-        ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-center px-8">
-            <div
-              className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4"
-              style={{ background: "rgba(212,175,55,0.1)", border: "1px solid rgba(212,175,55,0.2)" }}
-            >
-              <Inbox size={28} style={{ color: "#D4AF37" }} />
+        <div className="flex-1 overflow-y-auto" aria-busy={listLoading}>
+          {listError ? (
+            <div className="p-6 text-center space-y-3" role="alert">
+              <p className="text-sm text-rose-300">{listError}</p>
+              <button type="button" onClick={() => loadList()} className="min-h-[44px] px-4 rounded-xl border border-white/10 text-xs text-slate-300">Try again</button>
             </div>
-            <p className="text-slate-400 text-sm font-medium mb-1">Select an email to read</p>
-            <p className="text-slate-600 text-xs">Choose from the list on the left</p>
-          </div>
-        )}
-      </div>
+          ) : !list && listLoading ? (
+            <ul aria-hidden className="divide-y divide-white/[0.04]">{Array.from({ length: 8 }, (_, i) => <li key={i} className="h-[68px] px-4 py-3"><div className="h-3 w-1/3 bg-white/[0.05] rounded animate-pulse" /><div className="h-3 w-2/3 bg-white/[0.04] rounded animate-pulse mt-2" /></li>)}</ul>
+          ) : list && list.items.length === 0 ? (
+            <p className="p-8 text-center text-sm text-slate-500">{search ? "No emails match your search." : "Nothing here."}</p>
+          ) : (
+            <ul className="divide-y divide-white/[0.04]">
+              {list?.items.map((m) => {
+                const who = /sent/i.test(currentFolder?.role ?? "") ? `To: ${m.to.map((t) => t.name || t.address).join(", ")}` : m.from.name || m.from.address || "(unknown)";
+                return (
+                  <li key={m.uid} className={cn("flex items-stretch", openUid === m.uid && "bg-[#c9a84c]/[0.07]")}>
+                    <button type="button" onClick={() => toggleStar(m.uid, !m.flagged)} aria-label={m.flagged ? "Unstar" : "Star"} aria-pressed={m.flagged}
+                      className={cn("w-11 shrink-0 grid place-items-center", m.flagged ? "text-[#c9a84c]" : "text-slate-600 hover:text-slate-400")}>
+                      <Star size={15} fill={m.flagged ? "currentColor" : "none"} aria-hidden />
+                    </button>
+                    <button type="button" onClick={() => open(m.uid)} className="flex-1 min-w-0 text-left py-3 pr-3 hover:bg-white/[0.02] focus-visible:outline-none focus-visible:bg-white/[0.04]">
+                      <span className="flex items-baseline gap-2">
+                        {!m.seen && <span className="h-2 w-2 rounded-full bg-[#c9a84c] shrink-0 self-center" aria-label="Unread" />}
+                        <span className={cn("truncate text-sm", m.seen ? "text-slate-400" : "text-white font-bold")}>{who}</span>
+                        {m.hasAttachments && <Paperclip size={12} className="text-slate-500 shrink-0" aria-label="Has attachments" />}
+                        <span className={cn("ml-auto text-[11px] shrink-0", m.seen ? "text-slate-500" : "text-[#e6c870] font-semibold")}>{shortDate(m.date)}</span>
+                      </span>
+                      <span className={cn("block truncate text-[13px] mt-0.5", m.seen ? "text-slate-500" : "text-slate-200 font-semibold")}>{m.subject}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
 
-      {/* ── Compose Modal ── */}
-      {composing && (
-        <ComposeModal
-          onClose={() => setComposing(false)}
-          onSend={handleComposeSend}
-          onSaveDraft={handleComposeSaveDraft}
+      {/* reader */}
+      <section aria-label="Email" className={cn("flex-1 min-w-0 bg-[#0b1019]", !showReaderOnMobile && "hidden lg:block")}>
+        <MailReader key={`${folder}:${openUid ?? "none"}`} msg={msg} accountId={accountId} loading={msgLoading} error={msgError} busyAction={busyAction}
+          onAction={action} onBack={() => { setOpenUid(null); setMsg(null); }} />
+      </section>
+
+      {compose && (
+        <MailCompose
+          accountId={accountId}
+          fromLabel={account.fromName ? `${account.fromName} <${account.email}>` : account.email}
+          initial={compose}
+          onClose={() => setCompose(null)}
+          onSent={(saved) => { setCompose(null); flash(saved ? "Sent." : "Sent (couldn't save a copy in Sent)."); if (/sent/i.test(currentFolder?.role ?? "")) loadList(true); if (msg) setList((l) => l && { ...l, items: l.items.map((x) => (x.uid === msg.uid ? { ...x, answered: true } : x)) }); }}
         />
+      )}
+
+      {toast && (
+        <div role="status" aria-live="polite" className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[130] rounded-xl bg-[#1a2232] border border-white/10 px-4 py-2.5 text-sm text-slate-100 shadow-xl">
+          {toast}
+        </div>
       )}
     </div>
   );

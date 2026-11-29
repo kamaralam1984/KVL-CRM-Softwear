@@ -1439,3 +1439,30 @@ create table if not exists leadgen_runs (
   error        text default ''
 );
 create index if not exists leadgen_runs_ran_at_idx on leadgen_runs (ran_at desc);
+
+-- ── Mail inbox — connected IMAP/SMTP mailboxes (Mail section, lib/mail) ──────
+-- One row per mailbox a user connects (domain email on Hostinger/Zoho, Gmail app password, …).
+-- Private to its owner: every query filters by owner_id. The password is AES-256-GCM encrypted
+-- (lib/security/secretBox) and never returned to the browser. Messages are NOT copied here —
+-- they are read live from the mail server over IMAP.
+create table if not exists mail_accounts (
+  id          uuid primary key default gen_random_uuid(),
+  owner_id    uuid not null references auth_users(id) on delete cascade,
+  label       text not null default '',
+  email       text not null,
+  from_name   text not null default '',
+  username    text not null,
+  password_enc text not null,
+  imap_host   text not null,
+  imap_port   int  not null default 993 check (imap_port between 1 and 65535),
+  imap_secure boolean not null default true,
+  smtp_host   text not null,
+  smtp_port   int  not null default 465 check (smtp_port between 1 and 65535),
+  smtp_secure boolean not null default true,
+  signature   text not null default '',
+  created_at  timestamptz default now(),
+  updated_at  timestamptz default now()
+);
+create unique index if not exists mail_accounts_owner_email_uidx on mail_accounts (owner_id, lower(email));
+drop trigger if exists mail_accounts_updated_at on mail_accounts;
+create trigger mail_accounts_updated_at before update on mail_accounts for each row execute procedure set_updated_at();

@@ -38,6 +38,7 @@ import SEO from "@/components/crm/sections/SEO";
 import AdminPanel from "@/components/crm/sections/AdminPanel";
 import SuperAdminPanel from "@/components/crm/sections/SuperAdminPanel";
 import KVlHelpdesk from "@/components/crm/sections/KVlHelpdesk";
+import KVlMail from "@/components/crm/sections/KVlMail";
 import KVlCommerce from "@/components/crm/sections/KVlCommerce";
 import KVlPages from "@/components/crm/sections/KVlPages";
 import WebsiteAnalyzer from "@/components/crm/sections/WebsiteAnalyzer";
@@ -105,6 +106,7 @@ const sectionMap: Record<string, React.ComponentType> = {
   admin:       AdminPanel,
   superadmin:  SuperAdminPanel,
   helpdesk:    KVlHelpdesk,
+  mail:        KVlMail,
   commerce:    KVlCommerce,
   velorapages: KVlPages,
 };

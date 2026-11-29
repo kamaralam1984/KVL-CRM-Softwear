@@ -15,6 +15,7 @@ const sectionTitles: Record<string, { title: string; subtitle: string }> = {
   calendar: { title: "Calendar", subtitle: "Schedule & appointments" },
   pipeline: { title: "Sales Pipeline", subtitle: "Visual deal management" },
   whatsapp: { title: "WhatsApp CRM", subtitle: "Customer conversations" },
+  mail: { title: "Mail", subtitle: "Your inbox" },
   email: { title: "Email Marketing", subtitle: "Campaigns & analytics" },
   team: { title: "Team", subtitle: "Manage your sales team" },
   reports: { title: "Reports & Analytics", subtitle: "Business intelligence" },

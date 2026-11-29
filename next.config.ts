@@ -26,6 +26,8 @@ const csp = [
   .join("; ");
 
 const nextConfig: NextConfig = {
+  // Mail inbox (lib/mail): IMAP/SMTP/MIME libraries run as plain Node modules, not bundled.
+  serverExternalPackages: ["imapflow", "nodemailer", "mailparser"],
   async headers() {
     return [
       {
