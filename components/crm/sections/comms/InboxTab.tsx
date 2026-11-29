@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, AlertTriangle, Paperclip, Zap } from "lucide-react";
-import { getInbox, getThread, sendHumanMessage, assignConversationTo, listTeamNames, listTemplates, getWaLineNumbers, type WaLineInfo } from "@/lib/actions/comms";
+import { Check, CheckCheck, AlertTriangle, Paperclip, Zap, Trash2, Ban } from "lucide-react";
+import { getInbox, getThread, sendHumanMessage, assignConversationTo, listTeamNames, listTemplates, getWaLineNumbers, deletableForEveryone, deleteMessage, deleteConversation, type WaLineInfo } from "@/lib/actions/comms";
 import { Btn, Badge, inputCls, fmt, token, useLoad, s, type Row } from "./ui";
 
 const Tick = ({ status }: { status: string }) =>
@@ -39,6 +39,10 @@ export default function InboxTab() {
   const [tpls] = useLoad(() => listTemplates("whatsapp", token()), [] as Row[]);
   const [lines] = useLoad(() => getWaLineNumbers(token()), [] as WaLineInfo[], 60_000);
   const [lineFilter, setLineFilter] = useState<number | "all">("all");
+  const [confirmMsg, setConfirmMsg] = useState<string | null>(null);
+  const [confirmChat, setConfirmChat] = useState(false);
+  const [forEveryone, setForEveryone] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
   const [active, setActive] = useState<Row | null>(null);
   const [thread, setThread] = useState<Row[]>([]);
   const [text, setText] = useState(""), [media, setMedia] = useState(""), [note, setNote] = useState("");
@@ -57,7 +61,29 @@ export default function InboxTab() {
   }, [activeId]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [thread.length]);
 
-  const open = async (c: Row) => { setActive(c); setNote(""); setThread(await getThread(s(c.id), token())); reloadConvs(); };
+  const open = async (c: Row) => {
+    setActive(c); setNote(""); setConfirmMsg(null); setConfirmChat(false);
+    setThread(await getThread(s(c.id), token()));
+    deletableForEveryone(s(c.id), token()).then(setForEveryone).catch(() => setForEveryone([]));
+    reloadConvs();
+  };
+  const removeMessage = async (id: string, everyone: boolean) => {
+    if (deleting || !active) return;
+    setDeleting(true);
+    try {
+      const r = await deleteMessage(id, everyone, token());
+      setNote(r.ok ? (everyone ? "Deleted for everyone." : "Removed from the CRM.") : (r.error ?? "Couldn't delete."));
+      if (r.ok) { setConfirmMsg(null); setThread(await getThread(s(active.id), token())); setForEveryone((f) => f.filter((x) => x !== id)); }
+    } finally { setDeleting(false); }
+  };
+  const removeChat = async () => {
+    if (deleting || !active) return;
+    setDeleting(true);
+    try {
+      const r = await deleteConversation(s(active.id), token());
+      if (r.ok) { setActive(null); setThread([]); setConfirmChat(false); reloadConvs(); } else setNote(r.error ?? "Couldn't delete the chat.");
+    } finally { setDeleting(false); }
+  };
   const pickTemplate = (t: Row) => {
     const n = paramCount(s(t.body));
     if (n === 0) return send(t, []);
@@ -122,19 +148,45 @@ export default function InboxTab() {
               onChange={async (e) => { await assignConversationTo(s(active.id), e.target.value, token()); setActive({ ...active, assigned_to: e.target.value }); reloadConvs(); }}>
               <option value="">Unassigned</option>{team.map((t) => <option key={t}>{t}</option>)}
             </select>
+            <button type="button" onClick={() => setConfirmChat(!confirmChat)} aria-label="Delete chat" title="Delete chat"
+              className="h-8 w-8 grid place-items-center rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"><Trash2 size={13} aria-hidden /></button>
           </div>
+          {confirmChat && (
+            <div role="alert" className="mx-3 mt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200 flex flex-wrap items-center gap-2">
+              Delete this whole chat from the CRM? All its messages will be removed here (they stay on the phones). This can&apos;t be undone.
+              <Btn tone="danger" disabled={deleting} onClick={removeChat}>{deleting ? "Deleting…" : "Delete chat"}</Btn>
+              <Btn disabled={deleting} onClick={() => setConfirmChat(false)}>Keep</Btn>
+            </div>
+          )}
           <div className="flex-1 overflow-y-auto p-3 space-y-1.5 max-h-[45vh]">
             {thread.map((m) => (
-              <div key={s(m.id)} className={`flex ${m.direction === "outbound" ? "justify-end" : ""}`}>
+              <div key={s(m.id)} className={`group flex items-start gap-1 ${m.direction === "outbound" ? "justify-end" : ""}`}>
+                {m.direction === "outbound" && s(m.status) !== "deleted" && (
+                  <button type="button" onClick={() => setConfirmMsg(confirmMsg === s(m.id) ? null : s(m.id))} aria-label="Delete message" title="Delete message"
+                    className="h-8 w-8 shrink-0 grid place-items-center rounded-lg text-slate-600 opacity-60 sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-rose-400"><Trash2 size={12} aria-hidden /></button>
+                )}
                 <div className={`max-w-[75%] px-2.5 py-1.5 rounded-xl text-[11px] whitespace-pre-wrap ${m.direction === "outbound" ? "bg-[#c9a84c]/15 text-slate-100" : "bg-white/[0.06] text-slate-200"}`}>
+                  {s(m.status) === "deleted" ? <span className="italic text-slate-500 flex items-center gap-1"><Ban size={11} aria-hidden /> This message was deleted</span> : <>
                   {s(m.media_url) && <AutoMedia url={s(m.media_url)} />}
-                  {s(m.body)}
+                  {s(m.body)}</>}
+                  {confirmMsg === s(m.id) && (
+                    <div role="alert" className="mt-1.5 pt-1.5 border-t border-white/10 flex flex-wrap items-center gap-1.5 whitespace-normal">
+                      <span className="text-[10px] text-slate-300 w-full">Delete this message?</span>
+                      {forEveryone.includes(s(m.id)) && <Btn tone="danger" disabled={deleting} onClick={() => removeMessage(s(m.id), true)}>Delete for everyone</Btn>}
+                      <Btn disabled={deleting} onClick={() => removeMessage(s(m.id), false)}>Remove from CRM only</Btn>
+                      <Btn disabled={deleting} onClick={() => setConfirmMsg(null)}>Cancel</Btn>
+                    </div>
+                  )}
                   <div className="flex items-center justify-end gap-1 mt-0.5 text-[8px] text-slate-500">
                     {m.direction === "outbound" && s(m.sent_by) && s(m.sent_by) !== "human" && <span className="uppercase">{s(m.sent_by)}</span>}
                     {fmt(m.created_at)} {m.direction === "outbound" && <Tick status={s(m.status)} />}
                   </div>
                   {s(m.error) && <div className="text-[9px] text-rose-400">{s(m.error)}</div>}
                 </div>
+                {m.direction !== "outbound" && (
+                  <button type="button" onClick={() => setConfirmMsg(confirmMsg === s(m.id) ? null : s(m.id))} aria-label="Delete message" title="Delete message"
+                    className="h-8 w-8 shrink-0 grid place-items-center rounded-lg text-slate-600 opacity-60 sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-rose-400"><Trash2 size={12} aria-hidden /></button>
+                )}
               </div>
             ))}
             <div ref={endRef} />

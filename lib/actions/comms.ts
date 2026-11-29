@@ -134,7 +134,7 @@ export async function sendHumanMessage(p: {
     : p.mediaUrl ? await sendWhatsAppMedia(p.phone, p.mediaUrl, p.body)
     : await sendWhatsApp(p.phone, p.body);
   if (!r.ok) return { ok: false, detail: r.detail };
-  await logOutboundMessage({ channel: p.channel, phone: p.phone, body: p.mediaUrl ? `${p.body}\n[media] ${p.mediaUrl}`.trim() : p.body, sentBy: "human", providerId: r.providerMessageId, mock: r.mock });
+  await logOutboundMessage({ channel: p.channel, phone: p.phone, body: p.mediaUrl ? `${p.body}\n[media] ${p.mediaUrl}`.trim() : p.body, sentBy: "human", providerId: r.providerMessageId, mock: r.mock, waLine: r.waLine });
   await handleHumanReply({ phone: p.phone });
   return { ok: true, detail: r.mock ? "Logged (provider not configured)" : "Sent" };
 }
@@ -317,4 +317,74 @@ export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
       }
     }));
   } catch (e) { fail(e); return []; }
+}
+
+// ── Deleting chats / messages ────────────────────────────────────────────────
+/** WhatsApp lets the sender delete a message for everyone for about two days; stay inside that. */
+const DELETE_FOR_EVERYONE_MS = 48 * 60 * 60 * 1000;
+
+/** Whether a stored message can still be deleted on the customer's phone too. */
+function canDeleteForEveryone(m: Row, provider: string): boolean {
+  return m.direction === "outbound" && provider === "qr" && Boolean(m.provider_message_id) && m.status !== "mock" && m.status !== "deleted"
+    && Date.now() - new Date(String(m.created_at)).getTime() < DELETE_FOR_EVERYONE_MS;
+}
+
+/** For the inbox: which messages in a thread offer "Delete for everyone". */
+export async function deletableForEveryone(conversationId: string, token?: string): Promise<string[]> {
+  await requirePermission("whatsapp", "read", token);
+  if (!(await ok(token, "read"))) return [];
+  try {
+    const provider = whatsappProvider(await waEnv());
+    const { data } = await getDb().from("messages").select("id,direction,provider_message_id,status,created_at").eq("conversation_id", conversationId).eq("direction", "outbound").limit(500);
+    return ((data ?? []) as Row[]).filter((m) => canDeleteForEveryone(m, provider)).map((m) => String(m.id));
+  } catch (e) { fail(e); return []; }
+}
+
+/**
+ * Deletes one message. `forEveryone` also removes it from the customer's WhatsApp (own messages, ≤ 48 h,
+ * QR-linked numbers only) and leaves a "deleted" marker in the CRM; otherwise it's removed from the CRM only.
+ */
+export async function deleteMessage(messageId: string, forEveryone: boolean, token?: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("whatsapp", "delete", token);
+  if (!(await ok(token, "delete"))) return { ok: false, error: "Your role can't delete messages." };
+  if (!/^[0-9a-f-]{36}$/i.test(messageId)) return { ok: false, error: "Unknown message." };
+  try {
+    const db = getDb();
+    const { data: m } = await db.from("messages").select("id,conversation_id,direction,provider_message_id,status,created_at,wa_line").eq("id", messageId).maybeSingle();
+    if (!m) return { ok: false, error: "Message not found." };
+    if (!forEveryone) {
+      const { error } = await db.from("messages").delete().eq("id", messageId);
+      return error ? { ok: false, error: "Couldn't delete the message." } : { ok: true };
+    }
+    const env = await waEnv();
+    if (!canDeleteForEveryone(m as Row, whatsappProvider(env))) return { ok: false, error: "This message can only be removed from the CRM (WhatsApp allows deleting your own messages for everyone for about 2 days)." };
+    const { data: conv } = await db.from("conversations").select("contact_phone,wa_line").eq("id", String(m.conversation_id)).maybeSingle();
+    const lines = qrLines(env);
+    const line = Number(m.wa_line) || Number(conv?.wa_line) || 1;
+    const url = lines[line - 1] ?? lines[0];
+    const to = String(conv?.contact_phone ?? "").replace(/\D/g, "");
+    if (!url || !to) return { ok: false, error: "WhatsApp isn't connected." };
+    const res = await fetch(`${url}/delete`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.WHATSAPP_QR_SECRET}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ to, id: String(m.provider_message_id) }),
+      signal: AbortSignal.timeout(20_000),
+    }).catch(() => null);
+    const j = res ? ((await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }) : {};
+    if (!res || !res.ok || j.ok === false) return { ok: false, error: `WhatsApp didn't delete it${j.error ? `: ${j.error}` : ""}.` };
+    await db.from("messages").update({ body: "", media_url: null, status: "deleted" }).eq("id", messageId);
+    return { ok: true };
+  } catch (e) { fail(e); return { ok: false, error: "Couldn't delete the message." }; }
+}
+
+/** Removes a whole chat (and its messages) from the CRM. Nothing is deleted on WhatsApp itself. */
+export async function deleteConversation(conversationId: string, token?: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("whatsapp", "delete", token);
+  if (!(await ok(token, "delete"))) return { ok: false, error: "Your role can't delete chats." };
+  if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return { ok: false, error: "This chat can't be deleted." };
+  try {
+    const { data, error } = await getDb().from("conversations").delete().eq("id", conversationId).select("id");
+    if (error || !data?.length) return { ok: false, error: "Couldn't delete the chat." };
+    return { ok: true };
+  } catch (e) { fail(e); return { ok: false, error: "Couldn't delete the chat." }; }
 }

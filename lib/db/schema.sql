@@ -1471,3 +1471,5 @@ create trigger mail_accounts_updated_at before update on mail_accounts for each 
 -- came in on, so the inbox can filter by number and replies go out from that same number.
 alter table conversations add column if not exists wa_line int check (wa_line between 1 and 20);
 create index if not exists conversations_wa_line_idx on conversations (wa_line) where wa_line is not null;
+-- Which WhatsApp line sent an outbound message (needed to "delete for everyone" from the same number).
+alter table messages add column if not exists wa_line int check (wa_line between 1 and 20);

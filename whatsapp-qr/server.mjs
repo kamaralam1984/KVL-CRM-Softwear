@@ -5,6 +5,7 @@
 //   GET  /qr                 → { state, qr: <data-URL PNG | null>, ... }  (Bearer — used by CRM ▸ WhatsApp Setup)
 //   GET  /status             → { state: "open"|"connecting"|"qr"|"closed", sentToday, ... }   (Bearer)
 //   POST /send {to, body}    → queue a message (Bearer)  — human-like pacing + daily cap
+//   POST /delete {to, id}    → delete one of our own sent messages for everyone (Bearer)
 //   POST /logout             → unlink the number (Bearer)
 //   inbound messages         → POST <CRM_URL>/api/whatsapp/qr/inbound (Bearer)
 //
@@ -246,6 +247,17 @@ http.createServer(async (req, res) => {
         } catch (err) { lastErr = String(err.message || err); await new Promise((r) => setTimeout(r, 2500)); }
       }
       return json(res, 502, { ok: false, error: `could not get a pairing code: ${lastErr}` });
+    }
+    if (req.method === "POST" && url.pathname === "/delete") { // "delete for everyone" for a message this number sent
+      const { to, id } = await readJson(req);
+      if (!/^\d{8,15}$/.test(String(to || "")) || !/^[A-Za-z0-9]{6,64}$/.test(String(id || ""))) return json(res, 400, { ok: false, error: "need digits-only 'to' and the message id" });
+      if (state.conn !== "open") return json(res, 503, { ok: false, error: `WhatsApp not connected (${state.conn})` });
+      try {
+        const [hit] = (await sock.onWhatsApp(String(to))) || [];
+        const jid = hit?.jid || `${to}@s.whatsapp.net`;
+        await sock.sendMessage(jid, { delete: { remoteJid: jid, fromMe: true, id: String(id) } });
+        return json(res, 200, { ok: true });
+      } catch (err) { return json(res, 502, { ok: false, error: String(err.message || err) }); }
     }
     if (req.method === "POST" && url.pathname === "/logout") { await sock?.logout().catch(() => {}); return json(res, 200, { ok: true }); }
     return json(res, 404, { ok: false, error: "not_found" });

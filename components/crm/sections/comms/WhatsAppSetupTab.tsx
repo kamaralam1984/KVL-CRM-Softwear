@@ -84,8 +84,8 @@ export default function WhatsAppSetupTab() {
         </Card>
 
         {status?.backups && status.backups.length > 0 && (
-          <Card title="Backup numbers">
-            <p className="text-[11px] text-slate-400 mb-2">Used only when the main number is disconnected or has reached its daily limit — messages then go out from the first backup that&apos;s linked.</p>
+          <Card title="More WhatsApp numbers">
+            <p className="text-[11px] text-slate-400 mb-2">Chats on every linked number show up in Chats (filter by number), and replies go out from the number the customer wrote to. New outreach alternates between the numbers set for sending; if one is down or at its daily limit, the next one takes over.</p>
             <div className="space-y-3">
               {status.backups.map((b) => (
                 <BackupLine key={b.line} b={b} busy={busy} setBusy={setBusy}
