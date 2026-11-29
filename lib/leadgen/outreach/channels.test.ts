@@ -14,3 +14,14 @@ describe("waLink — click-to-WhatsApp only for numbers that can have WhatsApp",
     expect(waLink("0612 2345678", "hi")).not.toBeNull();
   });
 });
+
+import { waE164, waChatUrl } from "@/lib/phone/whatsapp";
+describe("waE164", () => {
+  it("normalizes Indian mobiles and rejects landlines", () => {
+    expect(waE164("098123 45678")).toBe("+919812345678");
+    expect(waE164("+91 98123-45678")).toBe("+919812345678");
+    expect(waE164("011 2345 6789")).toBeNull(); // Delhi landline
+    expect(waE164("12")).toBeNull();
+    expect(waChatUrl("98123 45678", "Hi")).toBe("https://wa.me/919812345678?text=Hi");
+  });
+});

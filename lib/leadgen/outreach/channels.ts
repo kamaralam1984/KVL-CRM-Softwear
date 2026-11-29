@@ -9,6 +9,8 @@ import { unsubscribeUrl } from "@/lib/compliance/token";
 import type { ScoredLead } from "../types";
 import type { OutreachMessage, OutreachResult, SenderProfile } from "./types";
 import { emailCredentials } from "../clientFinder";
+import { sendWhatsApp as sendWhatsAppMessage } from "@/lib/messaging/send";
+import { waE164 } from "@/lib/phone/whatsapp";
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -73,45 +75,28 @@ export async function sendEmail(
 export async function sendWhatsapp(lead: ScoredLead, msg: OutreachMessage): Promise<OutreachResult> {
   const base = { lead: lead.company, channel: "whatsapp" as const };
   if (!lead.phone || !msg.whatsapp) return { ...base, status: "skipped", detail: "no phone/copy", usedMockProvider: false };
-  if (await isSuppressed({ phone: lead.phone }, "whatsapp")) return { ...base, status: "skipped", detail: "opted out (DNC)", usedMockProvider: false };
+  const to = waE164(lead.phone);
+  if (!to) return { ...base, status: "skipped", detail: "not a WhatsApp mobile number (landline?) — call instead", usedMockProvider: false };
+  if (await isSuppressed({ phone: to }, "whatsapp")) return { ...base, status: "skipped", detail: "opted out (DNC)", usedMockProvider: false };
 
-  const sid = process.env.TWILIO_ACCOUNT_SID;
-  const token = process.env.TWILIO_AUTH_TOKEN;
-  const fromWa = process.env.TWILIO_WHATSAPP_FROM; // e.g. "whatsapp:+14155238886"
-  let detail = "sent";
-
-  if (!sid || !token || !fromWa) {
-    // Free path: no automatic send — the call task carries a click-to-WhatsApp link instead.
-    return { ...base, status: "skipped", detail: "not sent automatically — use the click-to-WhatsApp link in the call task", usedMockProvider: false };
-  }
-  {
-    try {
-      const body = new URLSearchParams({ From: fromWa, To: `whatsapp:${lead.phone}`, Body: msg.whatsapp.body });
-      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-        method: "POST",
-        headers: {
-          Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body,
-      });
-      if (!res.ok) return { ...base, status: "failed", detail: `twilio ${res.status}`, usedMockProvider: false };
-      detail = ((await res.json()) as { sid?: string }).sid ?? "sent";
-    } catch (e) {
-      return { ...base, status: "failed", detail: String(e), usedMockProvider: false };
-    }
-  }
+  // Every cold message says how to opt out; an inbound "STOP" adds the number to the DNC list.
+  const body = /reply\s+stop/i.test(msg.whatsapp.body) ? msg.whatsapp.body : `${msg.whatsapp.body}\n\nReply STOP to opt out.`;
+  // The CRM's connected WhatsApp (QR-linked number, Cloud API or Twilio — see lib/messaging/send.ts).
+  const r = await sendWhatsAppMessage(to, body);
+  if (r.suppressed) return { ...base, status: "skipped", detail: "opted out (DNC)", usedMockProvider: false };
+  if (r.mock) return { ...base, status: "skipped", detail: "not sent — WhatsApp isn't connected (WhatsApp CRM ▸ Connect); use the click-to-WhatsApp link in the call task", usedMockProvider: false };
+  if (!r.ok) return { ...base, status: "failed", detail: r.detail ?? "WhatsApp send failed", usedMockProvider: false };
 
   await record("whatsapp_conversations", {
     contact: lead.name,
     company: lead.company,
-    message: msg.whatsapp.body,
+    message: body,
     time: "just now",
     unread: 0,
     status: "active",
     avatar: initials(lead.company),
   });
-  return { ...base, status: "sent", detail, usedMockProvider: false };
+  return { ...base, status: "sent", detail: r.providerMessageId ?? "sent", usedMockProvider: false };
 }
 
 // --- SMS (Twilio / MSG91) -------------------------------------------------

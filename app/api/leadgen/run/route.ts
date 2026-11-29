@@ -45,7 +45,7 @@ async function defaults(): Promise<{ config: PipelineConfig; enabled: boolean }>
       ],
       idealCustomer: cf.idealCustomer,
       dailyTarget: cf.dailyTarget,
-      outreach: { channels: cf.channels, sender: cf.sender },
+      outreach: { channels: cf.channels, sender: cf.sender, whatsappLimit: cf.whatsappPerDay },
     },
   };
 }

@@ -31,6 +31,8 @@ export type OutreachResult = {
 export type OutreachConfig = {
   channels: OutreachChannel[];     // which channels to attempt
   sender: SenderProfile;
+  /** Max automatic WhatsApp messages in this run (protects the sending number). Default 15. */
+  whatsappLimit?: number;
 };
 
 export type OutreachInput = {

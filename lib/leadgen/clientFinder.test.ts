@@ -68,3 +68,12 @@ describe("publicEmailFrom", () => {
     expect(publicEmailFrom(`contact: office&#64;clinic.com`, "https://clinic.com")).toBe("office@clinic.com");
   });
 });
+
+describe("whatsappPerDay", () => {
+  it("is clamped to 1–50 with a default of 15", () => {
+    const a = validateClientFinder({ ...valid, whatsappPerDay: 500 });
+    const b = validateClientFinder({ ...valid });
+    expect(a.ok && a.value.whatsappPerDay).toBe(50);
+    expect(b.ok && b.value.whatsappPerDay).toBe(15);
+  });
+});

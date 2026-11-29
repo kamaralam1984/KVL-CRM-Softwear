@@ -19,27 +19,27 @@ const KVL_TYPES = [
 const CHANNEL_META: Record<OutreachChannel, { label: string; icon: typeof Mail; hint: string }> = {
   email: { label: "Email", icon: Mail, hint: "Sent automatically, with an unsubscribe link" },
   call: { label: "Call task", icon: PhoneCall, hint: "A task with a call script for your team" },
-  whatsapp: { label: "WhatsApp", icon: MessageCircle, hint: "Needs a WhatsApp provider; cold messages risk a number ban" },
+  whatsapp: { label: "WhatsApp", icon: MessageCircle, hint: "From your connected WhatsApp number, spaced out, with STOP opt-out" },
   sms: { label: "SMS", icon: Smartphone, hint: "Needs an SMS provider and DLT-approved templates" },
 };
 
 type Form = {
   enabled: boolean; areas: string; businessTypes: string; idealCustomer: string;
-  dailyTarget: number; searchesPerRun: number; channels: OutreachChannel[];
+  dailyTarget: number; searchesPerRun: number; channels: OutreachChannel[]; whatsappPerDay: number;
   senderName: string; senderCompany: string; offer: string; calendarLink: string;
   resendApiKey: string; fromEmail: string; replyTo: string;
 };
 
 const toForm = (c: ClientFinderConfig): Form => ({
   enabled: c.enabled, areas: c.areas.join("\n"), businessTypes: c.businessTypes.join("\n"),
-  idealCustomer: c.idealCustomer, dailyTarget: c.dailyTarget, searchesPerRun: c.searchesPerRun, channels: c.channels,
+  idealCustomer: c.idealCustomer, dailyTarget: c.dailyTarget, searchesPerRun: c.searchesPerRun, channels: c.channels, whatsappPerDay: c.whatsappPerDay,
   senderName: c.sender.senderName, senderCompany: c.sender.senderCompany, offer: c.sender.offer,
   calendarLink: c.sender.calendarLink ?? "", resendApiKey: c.email.resendApiKey, fromEmail: c.email.fromEmail, replyTo: c.email.replyTo,
 });
 
 const fromForm = (f: Form) => ({
   enabled: f.enabled, areas: f.areas.split(/[\n,]/), businessTypes: f.businessTypes.split(/[\n,]/),
-  idealCustomer: f.idealCustomer, dailyTarget: f.dailyTarget, searchesPerRun: f.searchesPerRun, channels: f.channels,
+  idealCustomer: f.idealCustomer, dailyTarget: f.dailyTarget, searchesPerRun: f.searchesPerRun, channels: f.channels, whatsappPerDay: f.whatsappPerDay,
   sender: { senderName: f.senderName, senderCompany: f.senderCompany, offer: f.offer, calendarLink: f.calendarLink },
   email: { resendApiKey: f.resendApiKey, fromEmail: f.fromEmail, replyTo: f.replyTo },
 });
@@ -272,6 +272,12 @@ export default function ClientFinder() {
                 </div>
                 {errors.channels && <p className="text-[10px] text-rose-400">{errors.channels}</p>}
               </fieldset>
+              {form.channels.includes("whatsapp") && (
+                <Field id="cf-wa" label="WhatsApp messages per day" hint="1–50. Keep it low (10–20): many cold messages in a day can get the number banned by WhatsApp. The rest get a click-to-WhatsApp link in their call task.">
+                  <input id="cf-wa" type="number" inputMode="numeric" min={1} max={50} className={input} value={form.whatsappPerDay}
+                    onChange={(e) => set("whatsappPerDay", Number(e.target.value))} />
+                </Field>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field id="cf-sname" label="Sender name">
                   <input id="cf-sname" className={input} autoComplete="name" value={form.senderName} onChange={(e) => set("senderName", e.target.value)} />

@@ -24,13 +24,15 @@ export interface ClientFinderConfig {
   /** Searches (type × area) per run; the rest rotate in on following days. */
   searchesPerRun: number;
   channels: OutreachChannel[];
+  /** Max automatic WhatsApp messages per run (cold messages in bulk get a number banned). */
+  whatsappPerDay: number;
   sender: SenderProfile;
   email: { resendApiKey: string; fromEmail: string; replyTo: string };
 }
 
 export const CHANNELS: OutreachChannel[] = ["email", "call", "whatsapp", "sms"];
 
-export const LIMITS = { areas: 200, businessTypes: 40, text: 120, long: 600, dailyTarget: 100, searchesPerRun: 30 } as const;
+export const LIMITS = { areas: 200, businessTypes: 40, text: 120, long: 600, dailyTarget: 100, searchesPerRun: 30, whatsappPerDay: 50 } as const;
 
 const KEY = "client_finder";
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -67,6 +69,7 @@ export function envDefaults(): ClientFinderConfig {
     // Automatic WhatsApp/SMS to people who never contacted you risks number bans and anti-spam
     // rules, so by default only email (with unsubscribe) and call tasks run.
     channels: channels.length ? channels : ["email", "call"],
+    whatsappPerDay: 15,
     sender: {
       senderName: process.env.OUTREACH_SENDER_NAME || "Team",
       senderCompany: process.env.OUTREACH_SENDER_COMPANY || process.env.NEXT_PUBLIC_COMPANY_NAME || "Our team",
@@ -138,6 +141,7 @@ export function validateClientFinder(
       dailyTarget: clampInt(o.dailyTarget, 1, LIMITS.dailyTarget, 10),
       searchesPerRun: clampInt(o.searchesPerRun, 1, LIMITS.searchesPerRun, 3),
       channels,
+      whatsappPerDay: clampInt(o.whatsappPerDay, 1, LIMITS.whatsappPerDay, 15),
       sender: {
         senderName: str(sender.senderName, LIMITS.text),
         senderCompany: str(sender.senderCompany, LIMITS.text),
@@ -160,6 +164,7 @@ function merge(base: ClientFinderConfig, saved: Partial<ClientFinderConfig>): Cl
     dailyTarget: saved.dailyTarget ?? base.dailyTarget,
     searchesPerRun: saved.searchesPerRun ?? base.searchesPerRun,
     channels: saved.channels?.length ? saved.channels : base.channels,
+    whatsappPerDay: saved.whatsappPerDay ?? base.whatsappPerDay,
     sender: {
       senderName: pick(saved.sender?.senderName, base.sender.senderName),
       senderCompany: pick(saved.sender?.senderCompany, base.sender.senderCompany),

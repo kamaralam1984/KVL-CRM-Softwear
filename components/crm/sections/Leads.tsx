@@ -1,7 +1,8 @@
 "use client";
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Search, Filter, Plus, MoreHorizontal, Star, Phone, Mail, Brain, Pencil, Trash2, Camera } from "lucide-react";
+import { Search, Filter, Plus, MoreHorizontal, Star, Phone, Mail, Brain, Pencil, Trash2, Camera, MessageCircle } from "lucide-react";
+import { waChatUrl } from "@/lib/phone/whatsapp";
 import { leads as initialLeads } from "@/lib/data";
 import { getLeads, createLead, updateLead, deleteLead } from "@/lib/actions/leads";
 import { can } from "@/lib/security/rbac";
@@ -350,20 +351,41 @@ export default function Leads() {
                     </span>
                   )}
                   <div className="ml-auto flex gap-1.5">
-                    <a
-                      href={`tel:${lead.phone.replace(/[^0-9+]/g, "")}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="w-6 h-6 rounded-lg bg-blue-500/15 border border-blue-500/20 flex items-center justify-center hover:bg-blue-500/25 transition-colors"
-                    >
-                      <Phone size={10} className="text-blue-400" />
-                    </a>
-                    <a
-                      href={`mailto:${lead.email}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="w-6 h-6 rounded-lg bg-violet-500/15 border border-violet-500/20 flex items-center justify-center hover:bg-violet-500/25 transition-colors"
-                    >
-                      <Mail size={10} className="text-violet-400" />
-                    </a>
+                    {lead.phone && (
+                      <a
+                        href={`tel:${lead.phone.replace(/[^0-9+]/g, "")}`}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Call ${lead.name || lead.company} from your phone`}
+                        title="Phone call (from your mobile)"
+                        className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/20 flex items-center justify-center hover:bg-blue-500/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/50"
+                      >
+                        <Phone size={13} className="text-blue-400" aria-hidden />
+                      </a>
+                    )}
+                    {lead.phone && waChatUrl(lead.phone) && (
+                      <a
+                        href={waChatUrl(lead.phone)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Open WhatsApp chat with ${lead.name || lead.company} to message or call`}
+                        title="WhatsApp chat / call (from your WhatsApp)"
+                        className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/20 flex items-center justify-center hover:bg-emerald-500/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50"
+                      >
+                        <MessageCircle size={13} className="text-emerald-400" aria-hidden />
+                      </a>
+                    )}
+                    {lead.email && (
+                      <a
+                        href={`mailto:${lead.email}`}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Email ${lead.name || lead.company}`}
+                        title="Email"
+                        className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/20 flex items-center justify-center hover:bg-violet-500/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/50"
+                      >
+                        <Mail size={13} className="text-violet-400" aria-hidden />
+                      </a>
+                    )}
                   </div>
                 </div>
               </motion.div>
