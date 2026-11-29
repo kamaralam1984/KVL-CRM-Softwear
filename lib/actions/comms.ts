@@ -17,7 +17,7 @@ import { logCallOutcome } from "@/lib/telephony/outcomes";
 import type { CallOutcome } from "@/lib/telephony/outcomeTypes";
 import { normalizePhone } from "@/lib/identity/resolve";
 import { waEnv } from "@/lib/whatsapp/config";
-import { whatsappProvider, qrLines } from "@/lib/messaging/whatsappProviders";
+import { whatsappProvider, qrLines, isReceiveOnlyLine, receiveOnlyNumbers } from "@/lib/messaging/whatsappProviders";
 
 type Row = Record<string, unknown>;
 const ok = async (t: string | undefined, a: "read" | "create" | "update" | "delete") => assertCan(t, "automation", a);
@@ -299,7 +299,7 @@ export async function getCommsReport(token?: string): Promise<CommsReport | null
 }
 
 // ── WhatsApp lines (connected numbers) for the inbox filter ──────────────────
-export type WaLineInfo = { line: number; number: string; state: string };
+export type WaLineInfo = { line: number; number: string; state: string; /** CRM never sends from this number. */ receiveOnly?: boolean };
 /** Each WhatsApp QR line with the number linked on it (empty when not linked). */
 export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
   await requirePermission("whatsapp", "read", token);
@@ -307,11 +307,13 @@ export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
   try {
     const env = await waEnv();
     if (whatsappProvider(env) !== "qr" || !env.WHATSAPP_QR_SECRET) return [];
+    const ro = receiveOnlyNumbers(env);
     return await Promise.all(qrLines(env).map(async (url, i) => {
       try {
         const r = await fetch(`${url}/status`, { headers: { Authorization: `Bearer ${env.WHATSAPP_QR_SECRET}` }, signal: AbortSignal.timeout(4_000) });
-        const j = (await r.json().catch(() => ({}))) as { me?: string | null; state?: string };
-        return { line: i + 1, number: String(j.me ?? "").split(":")[0].split("@")[0].replace(/\D/g, ""), state: String(j.state ?? "unknown") };
+        const j = (await r.json().catch(() => ({}))) as { me?: string | null; state?: string; receiveOnly?: boolean };
+        const number = String(j.me ?? "").split(":")[0].split("@")[0].replace(/\D/g, "");
+        return { line: i + 1, number, state: String(j.state ?? "unknown"), receiveOnly: Boolean(j.receiveOnly) || (number !== "" && ro.includes(number)) };
       } catch {
         return { line: i + 1, number: "", state: "unreachable" };
       }
@@ -361,6 +363,7 @@ export async function deleteMessage(messageId: string, forEveryone: boolean, tok
     const { data: conv } = await db.from("conversations").select("contact_phone,wa_line").eq("id", String(m.conversation_id)).maybeSingle();
     const lines = qrLines(env);
     const line = Number(m.wa_line) || Number(conv?.wa_line) || 1;
+    if (await isReceiveOnlyLine(env, line)) return { ok: false, error: "This number is receive-only — the CRM never sends anything from it. Delete it from the phone, or remove it from the CRM only." };
     const url = lines[line - 1] ?? lines[0];
     const to = String(conv?.contact_phone ?? "").replace(/\D/g, "");
     if (!url || !to) return { ok: false, error: "WhatsApp isn't connected." };

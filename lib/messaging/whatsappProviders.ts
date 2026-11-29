@@ -12,6 +12,10 @@
 //            not connected, has hit its daily cap, or can't be reached.
 //            optional WHATSAPP_QR_OUTBOUND_NUMBERS="9942000413,8909571577" — only these numbers start new
 //            conversations (alternating); other lines just receive chats and reply to their own contacts.
+//            optional WHATSAPP_QR_RECEIVE_ONLY_NUMBERS="7488937465" — the CRM NEVER sends from these numbers
+//            (no new chats, no replies, no failover). Their chats still show in the inbox and replies go
+//            out from an outbound number. A line whose QR service runs with WHATSAPP_QR_RECEIVE_ONLY=1 is
+//            treated the same way (and refuses /send itself, so this holds even if the CRM is misconfigured).
 //   twilio — existing Twilio sender (TWILIO_*), unchanged.
 //
 // Same convention as the rest of lib/messaging: real when configured, logged mock
@@ -99,13 +103,21 @@ export function qrLines(env: NodeJS.ProcessEnv = process.env): string[] {
 /** Errors that mean "this line can't send right now" (try the next one), not "this recipient is bad". */
 export function isLineUnavailable(status: number, error: string): boolean {
   if (status === 0 || status === 401 || status === 404) return true; // unreachable / misconfigured line
+  if (status === 403 && /receive-only/i.test(error)) return true; // line refuses to send by design
   return status >= 500 && /not connected|daily cap|warm-up|internal_error/i.test(error);
 }
 
+function numberList(raw: string | undefined): string[] {
+  return (raw ?? "").split(",").map((n) => n.replace(/\D/g, "")).filter((n) => n.length >= 8)
+    .map((n) => (n.length === 10 ? `91${n}` : n));
+}
 /** Digits of the numbers allowed to START conversations (WHATSAPP_QR_OUTBOUND_NUMBERS), or [] = all lines. */
 export function outboundNumbers(env: NodeJS.ProcessEnv = process.env): string[] {
-  return (env.WHATSAPP_QR_OUTBOUND_NUMBERS ?? "").split(",").map((n) => n.replace(/\D/g, "")).filter((n) => n.length >= 8)
-    .map((n) => (n.length === 10 ? `91${n}` : n));
+  return numberList(env.WHATSAPP_QR_OUTBOUND_NUMBERS);
+}
+/** Digits of the numbers the CRM must never send from (WHATSAPP_QR_RECEIVE_ONLY_NUMBERS). */
+export function receiveOnlyNumbers(env: NodeJS.ProcessEnv = process.env): string[] {
+  return numberList(env.WHATSAPP_QR_RECEIVE_ONLY_NUMBERS);
 }
 
 /**
@@ -113,9 +125,10 @@ export function outboundNumbers(env: NodeJS.ProcessEnv = process.env): string[] 
  * - Reply to a contact (preferred line known): that line first, then the outbound lines.
  * - New outreach: only the outbound lines, starting at `rotate` so sends alternate between them.
  * `outbound` = line numbers allowed to start conversations (all lines when empty).
+ * `blocked` = receive-only lines: never returned, not even as the preferred line or the last resort.
  */
-export function orderedLines(lines: string[], preferred: number | undefined, outbound: number[], rotate = 0): { url: string; line: number }[] {
-  const all = lines.map((url, i) => ({ url, line: i + 1 }));
+export function orderedLines(lines: string[], preferred: number | undefined, outbound: number[], rotate = 0, blocked: number[] = []): { url: string; line: number }[] {
+  const all = lines.map((url, i) => ({ url, line: i + 1 })).filter((l) => !blocked.includes(l.line));
   const allowed = outbound.length ? all.filter((l) => outbound.includes(l.line)) : all;
   const start = allowed.length ? ((rotate % allowed.length) + allowed.length) % allowed.length : 0;
   const rotated = [...allowed.slice(start), ...allowed.slice(0, start)];
@@ -124,22 +137,38 @@ export function orderedLines(lines: string[], preferred: number | undefined, out
   return rotated.length ? rotated : all.slice(0, 1);
 }
 
-// Which number is linked on each line (from the QR service), cached briefly.
-let lineNumbers: { at: number; key: string; map: Map<number, string> } | null = null;
-async function linkedNumbers(lines: string[], secret: string): Promise<Map<number, string>> {
+// Which number is linked on each line (from the QR service), and which lines are receive-only, cached briefly.
+interface LineInfo { map: Map<number, string>; receiveOnly: Set<number> }
+let lineNumbers: { at: number; key: string; info: LineInfo } | null = null;
+async function linkedNumbers(lines: string[], secret: string): Promise<LineInfo> {
   const key = lines.join("|");
-  if (lineNumbers && lineNumbers.key === key && Date.now() - lineNumbers.at < 60_000) return lineNumbers.map;
-  const map = new Map<number, string>();
+  if (lineNumbers && lineNumbers.key === key && Date.now() - lineNumbers.at < 60_000) return lineNumbers.info;
+  const info: LineInfo = { map: new Map(), receiveOnly: new Set() };
   await Promise.all(lines.map(async (url, i) => {
     try {
       const r = await fetch(`${url}/status`, { headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(3_000) });
-      const j = (await r.json().catch(() => ({}))) as { me?: string | null };
+      const j = (await r.json().catch(() => ({}))) as { me?: string | null; receiveOnly?: boolean };
       const digits = String(j.me ?? "").split(":")[0].split("@")[0].replace(/\D/g, "");
-      if (digits) map.set(i + 1, digits);
+      if (digits) info.map.set(i + 1, digits);
+      if (j.receiveOnly) info.receiveOnly.add(i + 1);
     } catch { /* unreachable line: no number */ }
   }));
-  lineNumbers = { at: Date.now(), key, map };
-  return map;
+  lineNumbers = { at: Date.now(), key, info };
+  return info;
+}
+
+/** Lines the CRM must never send from: flagged by their QR service, or linked to a WHATSAPP_QR_RECEIVE_ONLY_NUMBERS number. */
+export function blockedLines(info: LineInfo, receiveOnly: string[]): number[] {
+  const out = new Set(info.receiveOnly);
+  for (const [line, n] of info.map) if (receiveOnly.includes(n)) out.add(line);
+  return [...out];
+}
+
+/** true → this QR line is receive-only (the CRM must not send or delete-for-everyone from it). */
+export async function isReceiveOnlyLine(env: NodeJS.ProcessEnv, line: number): Promise<boolean> {
+  const lines = qrLines(env);
+  if (!env.WHATSAPP_QR_SECRET || !lines.length) return false;
+  return blockedLines(await linkedNumbers(lines, env.WHATSAPP_QR_SECRET), receiveOnlyNumbers(env)).includes(line);
 }
 let rotateCounter = 0;
 
@@ -152,13 +181,17 @@ async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, 
   }
   let last = "";
   // New outreach alternates between the numbers allowed to start chats; replies stick to the contact's line.
+  // Receive-only numbers are never used — not for new chats, replies or failover.
   const allowNums = outboundNumbers(env);
+  const linked = await linkedNumbers(lines, secret);
+  const blocked = blockedLines(linked, receiveOnlyNumbers(env));
   let outbound: number[] = [];
-  if (allowNums.length && lines.length > 1) {
-    const linked = await linkedNumbers(lines, secret);
-    outbound = [...linked.entries()].filter(([, n]) => allowNums.includes(n)).map(([l]) => l);
+  if (allowNums.length && lines.length > 1) outbound = [...linked.map.entries()].filter(([, n]) => allowNums.includes(n)).map(([l]) => l);
+  const order = orderedLines(lines, preferredLine, outbound, preferredLine ? 0 : rotateCounter++, blocked);
+  if (!order.length) {
+    console.error("[messaging:whatsapp-qr] no line may send — every linked number is receive-only");
+    return { ok: false, mock: false, detail: "No WhatsApp number is allowed to send (all are receive-only)" };
   }
-  const order = orderedLines(lines, preferredLine, outbound, preferredLine ? 0 : rotateCounter++);
   for (const [i, { url: base, line }] of order.entries()) {
     let status = 0;
     let error = "";

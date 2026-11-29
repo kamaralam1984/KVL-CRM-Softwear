@@ -172,6 +172,30 @@ export async function recordInboundMessage(
   return { conversationId, leadId: null };
 }
 
+/**
+ * A message typed on the linked phone itself (QR "fromMe"), mirrored into the chat as outbound (sent_by "phone").
+ * Doesn't touch unread_count and triggers nothing — it only keeps the CRM chat complete. Deduped by provider id.
+ */
+export async function recordPhoneSentMessage(toPhone: string, body: string, providerMessageId?: string, mediaUrl?: string, waLine?: number): Promise<{ conversationId: string | null; duplicate?: boolean }> {
+  await requirePermission("whatsapp", "create");
+  const conversationId = await ensureConversation("whatsapp", toPhone, toPhone);
+  if (!conversationId) return { conversationId: null };
+  try {
+    const db = getDb();
+    if (providerMessageId) {
+      const { data: dup } = await db.from("messages").select("id").eq("provider_message_id", providerMessageId).limit(1);
+      if (dup?.length) return { conversationId, duplicate: true };
+    }
+    const line = waLine && Number.isInteger(waLine) && waLine >= 1 && waLine <= 20 ? waLine : undefined;
+    const { error } = await db.from("messages").insert({ conversation_id: conversationId, direction: "outbound", body, provider_message_id: providerMessageId ?? null, media_url: mediaUrl ?? null, sent_by: "phone", status: "sent", ...(line ? { wa_line: line } : {}) });
+    if (error) throw new Error(error.message);
+    await db.from("conversations").update({ last_message_at: new Date().toISOString(), ...(line ? { wa_line: line } : {}) }).eq("id", conversationId);
+  } catch (err) {
+    console.error("[conversations] recordPhoneSentMessage failed:", err);
+  }
+  return { conversationId };
+}
+
 async function leadIdOfConversation(conversationId: string): Promise<number | undefined> {
   try {
     const { data } = await getDb().from("conversations").select("lead_id").eq("id", conversationId).maybeSingle();

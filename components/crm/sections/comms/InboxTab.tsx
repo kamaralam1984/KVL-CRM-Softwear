@@ -17,8 +17,10 @@ const mergeContact = (t: string, c: Row | null) => {
 };
 
 /** A customer's image / voice note / video / PDF (stored by lib/whatsapp/media.ts, signed URL, no file extension) — try image, then audio, video, else a download link. */
-function AutoMedia({ url }: { url: string }) {
-  const [mode, setMode] = useState<"image" | "audio" | "video" | "link">("image");
+function AutoMedia({ url, label = "" }: { url: string; label?: string }) {
+  // The stored label ("[video] …", "[voice note]", "[document]") says what it is — an mp4 would otherwise "play" as audio.
+  const hint = label.startsWith("[video]") ? "video" : label.startsWith("[voice note]") ? "audio" : label.startsWith("[document]") ? "link" : "image";
+  const [mode, setMode] = useState<"image" | "audio" | "video" | "link">(hint);
   if (mode === "image") {
     return (
       <a href={url} target="_blank" rel="noopener noreferrer">
@@ -121,7 +123,7 @@ export default function InboxTab() {
                 className={`shrink-0 min-h-[36px] px-3 rounded-lg border text-[11px] flex items-center gap-1.5 ${on ? "border-[#c9a84c]/60 bg-[#c9a84c]/10 text-[#e6c870]" : "border-white/[0.08] text-slate-400 hover:text-slate-200"}`}>
                 {k === "all" ? "All numbers" : <>
                   <span className={`h-1.5 w-1.5 rounded-full ${info?.state === "open" ? "bg-emerald-400" : "bg-amber-400"}`} aria-hidden />
-                  {numberLabel(k)}{info?.state !== "open" && <span className="sr-only"> (not connected)</span>}
+                  {numberLabel(k)}{info?.receiveOnly && <span className="text-[9px] text-amber-300/80">receive-only</span>}{info?.state !== "open" && <span className="sr-only"> (not connected)</span>}
                   {unread > 0 && <Badge tone="gold">{String(unread)}</Badge>}</>}
               </button>
             );
@@ -143,7 +145,9 @@ export default function InboxTab() {
         {!active ? <p className="m-auto text-[11px] text-slate-500">Select a conversation</p> : (<>
           <div className="flex items-center gap-2 px-3 py-2 border-b border-white/[0.06]">
             <span className="text-[11px] font-semibold text-white">{s(active.contact_name) || s(active.contact_phone)}</span><span className="text-[10px] text-slate-500">{s(active.contact_phone)}</span>
-            {multi && lineOf(active) > 0 && <span className="text-[10px] text-emerald-400/80" title="Replies go out from this number">via {numberLabel(lineOf(active))}</span>}
+            {multi && lineOf(active) > 0 && (lines.find((l) => l.line === lineOf(active))?.receiveOnly
+              ? <span className="text-[10px] text-amber-300/90" title="The CRM never sends from this number — replies go out from your sending number">on {numberLabel(lineOf(active))} · receive-only{(() => { const out = lines.find((l) => !l.receiveOnly && l.state === "open" && l.number); return out ? ` · replies from ${numberLabel(out.line)}` : ""; })()}</span>
+              : <span className="text-[10px] text-emerald-400/80" title="Replies go out from this number">via {numberLabel(lineOf(active))}</span>)}
             <select className="ml-auto bg-[#0a1628] border border-white/[0.08] rounded-md text-[10px] text-slate-300 px-2 py-1" value={s(active.assigned_to)}
               onChange={async (e) => { await assignConversationTo(s(active.id), e.target.value, token()); setActive({ ...active, assigned_to: e.target.value }); reloadConvs(); }}>
               <option value="">Unassigned</option>{team.map((t) => <option key={t}>{t}</option>)}
@@ -167,7 +171,7 @@ export default function InboxTab() {
                 )}
                 <div className={`max-w-[75%] px-2.5 py-1.5 rounded-xl text-[11px] whitespace-pre-wrap ${m.direction === "outbound" ? "bg-[#c9a84c]/15 text-slate-100" : "bg-white/[0.06] text-slate-200"}`}>
                   {s(m.status) === "deleted" ? <span className="italic text-slate-500 flex items-center gap-1"><Ban size={11} aria-hidden /> This message was deleted</span> : <>
-                  {s(m.media_url) && <AutoMedia url={s(m.media_url)} />}
+                  {s(m.media_url) && <AutoMedia url={s(m.media_url)} label={s(m.body)} />}
                   {s(m.body)}</>}
                   {confirmMsg === s(m.id) && (
                     <div role="alert" className="mt-1.5 pt-1.5 border-t border-white/10 flex flex-wrap items-center gap-1.5 whitespace-normal">
@@ -178,7 +182,7 @@ export default function InboxTab() {
                     </div>
                   )}
                   <div className="flex items-center justify-end gap-1 mt-0.5 text-[8px] text-slate-500">
-                    {m.direction === "outbound" && s(m.sent_by) && s(m.sent_by) !== "human" && <span className="uppercase">{s(m.sent_by)}</span>}
+                    {m.direction === "outbound" && s(m.sent_by) && s(m.sent_by) !== "human" && <span className="uppercase">{s(m.sent_by) === "phone" ? "sent from phone" : s(m.sent_by)}</span>}
                     {fmt(m.created_at)} {m.direction === "outbound" && <Tick status={s(m.status)} />}
                   </div>
                   {s(m.error) && <div className="text-[9px] text-rose-400">{s(m.error)}</div>}

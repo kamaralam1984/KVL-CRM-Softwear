@@ -4,7 +4,7 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { getDb } from "@/lib/db";
 
-export const MAX_MEDIA_BYTES = 6 * 1024 * 1024;
+export const MAX_MEDIA_BYTES = 16 * 1024 * 1024; // WhatsApp-compressed videos fit; keep in step with whatsapp-qr MAX_MEDIA
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 export type MediaKind = "image" | "audio" | "video" | "document" | "sticker";

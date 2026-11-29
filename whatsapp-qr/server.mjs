@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { timingSafeEqual } from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, downloadMediaMessage } from "@whiskeysockets/baileys";
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, downloadMediaMessage, normalizeMessageContent } from "@whiskeysockets/baileys";
 
 const PORT = Number(process.env.WHATSAPP_QR_PORT || 4002);
 const SECRET = process.env.WHATSAPP_QR_SECRET;
@@ -28,6 +28,9 @@ const DAILY_CAP = Number(process.env.WHATSAPP_QR_DAILY_CAP || 200);
 // Which line this instance is (1 = main number; 2, 3… = backups run as separate instances with their own
 // port + auth dir). Sent with every event so the CRM can tell the numbers apart.
 const LINE = String(process.env.WHATSAPP_QR_LINE || "1");
+// Receive-only: this number's chats are mirrored into the CRM, but the CRM can never send (or delete-for-everyone) from it.
+const RECEIVE_ONLY = /^(1|true|yes|on)$/i.test(String(process.env.WHATSAPP_QR_RECEIVE_ONLY || ""));
+const RECEIVE_ONLY_ERROR = "receive-only line — the CRM never sends from this number";
 const MIN_GAP_MS = Number(process.env.WHATSAPP_QR_MIN_GAP_MS || 4000);
 const MAX_GAP_MS = Number(process.env.WHATSAPP_QR_MAX_GAP_MS || 9000);
 
@@ -58,13 +61,13 @@ const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.
 const authed = (req, url) => same(req.headers.authorization || "", `Bearer ${SECRET}`) || same(url.searchParams.get("key") || "", SECRET);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function forwardInbound(from, body, id, media) {
+async function forwardInbound(from, body, id, media, fromMe = false) {
   if (!CRM_URL) return log.warn("CRM_URL not set — inbound message not forwarded");
   try {
     const res = await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, {
       method: "POST",
       headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, body, id, media, line: LINE }),
+      body: JSON.stringify({ from, body, id, media, line: LINE, ...(fromMe ? { fromMe: true } : {}) }),
     });
     if (!res.ok) log.error({ status: res.status }, "CRM rejected inbound message");
   } catch (err) { log.error({ err: String(err) }, "forwarding inbound failed"); }
@@ -91,7 +94,7 @@ function onConnectionState(st, reason = "") {
   const fire = () => { alerted = true; forwardState(st, reason); };
   if (st === "logged_out") fire(); else closedTimer = setTimeout(fire, 90_000);
 }
-const MAX_MEDIA = 6 * 1024 * 1024;
+const MAX_MEDIA = 16 * 1024 * 1024; // keep in step with lib/whatsapp/media.ts MAX_MEDIA_BYTES
 
 async function start() {
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
@@ -137,26 +140,34 @@ async function start() {
   sock.ev.on("messages.upsert", ({ messages, type }) => {
     if (type !== "notify") return;
     for (const m of messages) {
-      if (m.key.fromMe || !m.message) continue;
+      if (!m.message) continue;
+      // fromMe + "notify" = typed on the phone (or another linked device) — mirror it into the CRM chat.
+      // Messages this service sent itself arrive as "append", and their ids are remembered too, so they're never doubled.
+      const fromMe = Boolean(m.key.fromMe);
+      if (fromMe && sentIds.has(m.key.id)) continue;
       const jid = m.key.remoteJidAlt || m.key.participantPn || m.key.remoteJid || "";
       if (!jid.endsWith("@s.whatsapp.net")) continue; // skip groups/broadcasts/unresolvable @lid
-      const msg = m.message;
+      // Unwrap disappearing / view-once / edited wrappers so their text and media still show.
+      const msg = normalizeMessageContent(m.message) || m.message;
+      // Deletes ("delete for everyone"), edits and reactions are NOT forwarded: the CRM keeps the original
+      // message until someone deletes it in the CRM (monitoring of the sales numbers).
+      if (msg.protocolMessage || msg.reactionMessage || msg.senderKeyDistributionMessage && Object.keys(msg).length === 1) continue;
       const body = msg.conversation || msg.extendedTextMessage?.text || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title
         || (msg.imageMessage ? "[image]" : msg.audioMessage ? "[voice note]" : msg.documentMessage ? "[document]" : msg.videoMessage ? "[video]" : "[message]");
       const kind = msg.imageMessage ? "image" : msg.audioMessage ? "audio" : msg.videoMessage ? "video" : msg.documentMessage ? "document" : msg.stickerMessage ? "sticker" : null;
       const caption = msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || "";
       (async () => {
-        let media;
+        let media, note = "";
         if (kind) {
           try {
-            const buf = await downloadMediaMessage(m, "buffer", {});
+            const buf = await downloadMediaMessage({ ...m, message: msg }, "buffer", {});
             if (buf?.length && buf.length <= MAX_MEDIA) {
               const inner = msg[`${kind}Message`];
               media = { kind, mime: inner?.mimetype || "", filename: inner?.fileName || "", b64: buf.toString("base64") };
-            }
-          } catch (err) { log.warn({ err: String(err) }, "media download failed — forwarding text only"); }
+            } else if (buf?.length) note = ` (${(buf.length / 1048576).toFixed(1)} MB — too large to save, see the phone)`;
+          } catch (err) { log.warn({ err: String(err) }, "media download failed — forwarding text only"); note = " (couldn't download)"; }
         }
-        forwardInbound(jid.split("@")[0], media ? caption : body, m.key.id, media);
+        forwardInbound(jid.split("@")[0], media ? caption : `${body}${caption && body !== caption ? ` ${caption}` : ""}${note}`, m.key.id, media, fromMe);
       })();
     }
   });
@@ -164,6 +175,8 @@ async function start() {
 
 // ── Paced send queue ─────────────────────────────────────────────────────────
 let chain = Promise.resolve();
+const sentIds = new Set(); // ids this service sent (bounded) — so their own echo isn't mirrored back as "sent from phone"
+const rememberSent = (id) => { if (!id) return; sentIds.add(id); if (sentIds.size > 2000) sentIds.delete(sentIds.values().next().value); };
 function enqueueSend(to, body, mediaUrl, mediaKind) {
   const job = chain.then(async () => {
     const today = new Date().toDateString();
@@ -185,6 +198,7 @@ function enqueueSend(to, body, mediaUrl, mediaKind) {
       await sock.sendPresenceUpdate("paused", hit.jid);
     } catch { /* presence is cosmetic — never block the send */ }
     const res = await sock.sendMessage(hit.jid, content);
+    rememberSent(res?.key?.id);
     state.sentToday++;
     await sleep(MIN_GAP_MS + Math.random() * (MAX_GAP_MS - MIN_GAP_MS));
     return res?.key?.id;
@@ -221,9 +235,10 @@ http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/status") {
       const w = warmupCap();
-      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null });
+      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null, receiveOnly: RECEIVE_ONLY });
     }
 
+    if (RECEIVE_ONLY && req.method === "POST" && (url.pathname === "/send" || url.pathname === "/delete")) return json(res, 403, { ok: false, error: RECEIVE_ONLY_ERROR });
     if (req.method === "POST" && url.pathname === "/send") {
       const { to, body = "", mediaUrl, mediaKind } = await readJson(req);
       if (!/^\d{8,15}$/.test(String(to || "")) || typeof body !== "string" || (!body && !mediaUrl)) return json(res, 400, { ok: false, error: "need digits-only 'to' and 'body' (or mediaUrl)" });
