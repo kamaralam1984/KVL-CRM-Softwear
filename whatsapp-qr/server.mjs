@@ -96,21 +96,26 @@ function onConnectionState(st, reason = "") {
   if (st === "logged_out") fire(); else closedTimer = setTimeout(fire, 90_000);
 }
 const MAX_MEDIA = 16 * 1024 * 1024; // keep in step with lib/whatsapp/media.ts MAX_MEDIA_BYTES
+let fullSyncRefused = false;
 
 async function start() {
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  const triedFullSync = IMPORT_HISTORY && !fullSyncRefused && !auth.creds?.registered && !auth.creds?.me;
   sock = makeWASocket({
     auth, version, browser: Browsers.macOS("Desktop"), logger: pino({ level: process.env.WHATSAPP_QR_BAILEYS_LOG || "silent" }), markOnlineOnConnect: false,
     // Monitoring lines ask the phone for its full chat history when they are (re)linked, like WhatsApp Web does.
     // Only on a FRESH link: changing this flag on an already-linked session makes WhatsApp drop the connection (428).
-    ...(IMPORT_HISTORY && !auth.creds?.registered && !auth.creds?.me ? { syncFullHistory: true } : { syncFullHistory: false }),
+    // WhatsApp can also refuse the full-sync (desktop) login on a fresh link with 428 before any QR appears; then
+    // fullSyncRefused makes every later attempt a normal link (recent history still arrives) instead of looping.
+    syncFullHistory: triedFullSync,
     ...(IMPORT_HISTORY ? { shouldSyncHistoryMessage: () => true } : {}),
   });
   sock.ev.on("creds.update", saveCreds);
+  let sawQr = false;
 
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
-    if (qr) { state.qr = qr; state.conn = "qr"; log.info("QR ready — open /?key=… and scan"); }
+    if (qr) { sawQr = true; state.qr = qr; state.conn = "qr"; log.info("QR ready — open /?key=… and scan"); }
     if (connection === "open") {
       state.conn = "open"; state.qr = null; state.me = sock.user?.id ?? null; log.info({ me: state.me }, "WhatsApp connected");
       if (!meta.firstLinkedAt) { meta.firstLinkedAt = Date.now(); saveMeta(meta); }
@@ -127,6 +132,10 @@ async function start() {
         meta.firstLinkedAt = undefined; state.me = null; state.qr = null;
         setTimeout(start, 2000);
         return;
+      }
+      if (triedFullSync && !sawQr && code === DisconnectReason.connectionClosed) {
+        fullSyncRefused = true;
+        log.warn("WhatsApp refused the full-history link (428) — linking without full history");
       }
       onConnectionState("closed", `connection lost (code ${code ?? "?"})`);
       log.warn({ code }, "connection closed — reconnecting in 5s");
