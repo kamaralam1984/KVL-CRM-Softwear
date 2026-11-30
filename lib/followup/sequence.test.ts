@@ -22,8 +22,19 @@ describe("default sequence", () => {
 describe("renderTemplate / buildCtx", () => {
   it("fills placeholders and falls back for missing lead fields", () => {
     const ctx = buildCtx({ name: "Rahul Sharma", company: "", owner: "" }, "KVL");
-    expect(ctx).toEqual({ firstName: "Rahul", company: "your business", brand: "KVL", owner: "the team", bookingLink: "", paymentLink: "" });
+    expect(ctx).toEqual({ firstName: "Rahul", company: "your business", brand: "KVL", owner: "the KVL team", bookingLink: "", paymentLink: "" });
     expect(renderTemplate("Hi {{firstName}} from {{brand}} re {{company}}", ctx)).toBe("Hi Rahul from KVL re your business");
+  });
+
+  it("never sends a placeholder owner or the person's own name as the company", () => {
+    const welcome = DEFAULT_SEQUENCE.steps[0].body;
+    const out = renderTemplate(welcome, buildCtx({ name: "Andy Harrison", company: "Andy Harrison", owner: "Unassigned" }, "KVL Business Solutions"));
+    expect(out).toBe("Hi Andy, thanks for your interest in KVL Business Solutions! I'm the KVL Business Solutions team — happy to help your business. What's the main goal you want to achieve right now?");
+    for (const owner of ["unassigned", "Un-assigned", "None", "N/A", "-", ""]) expect(buildCtx({ name: "A", owner }, "KVL").owner).toBe("the KVL team");
+    expect(buildCtx({ name: "A" }, "").owner).toBe("the team");
+    expect(buildCtx({ name: "Andy Harrison", company: "andy harrison" }, "KVL").company).toBe("your business");
+    // real values pass through untouched
+    expect(buildCtx({ name: "Priya", company: "Acme", owner: "Sarah" }, "KVL")).toMatchObject({ company: "Acme", owner: "Sarah" });
   });
 });
 

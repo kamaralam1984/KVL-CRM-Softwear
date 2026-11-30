@@ -111,11 +111,17 @@ export function buildCtx(
   links: { bookingLink?: string; paymentLink?: string } = {},
 ): TemplateCtx {
   const name = (lead.name ?? "").trim();
+  const company = (lead.company ?? "").trim();
+  const owner = (lead.owner ?? "").trim();
+  // Forms often copy the person's name into "company", and leads nobody owns yet carry a placeholder owner
+  // ("Unassigned") — neither may reach a customer ("I'm Unassigned — happy to help Andy Harrison").
+  const companyIsName = !company || company.toLowerCase() === name.toLowerCase();
+  const ownerIsPlaceholder = !owner || /^(un-?assigned|none|n\/?a|-+|null|undefined)$/i.test(owner);
   return {
     firstName: name.split(/\s+/)[0] || "there",
-    company: (lead.company ?? "").trim() || "your business",
+    company: companyIsName ? "your business" : company,
     brand,
-    owner: (lead.owner ?? "").trim() || "the team",
+    owner: ownerIsPlaceholder ? (brand ? `the ${brand} team` : "the team") : owner,
     bookingLink: links.bookingLink ?? "",
     paymentLink: links.paymentLink ?? "",
   };
