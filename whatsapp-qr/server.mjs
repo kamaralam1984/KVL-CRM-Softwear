@@ -127,12 +127,15 @@ async function start() {
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   const triedFullSync = IMPORT_HISTORY && !fullSyncRefused && !auth.creds?.registered && !auth.creds?.me;
+  // Browser identity: a session keeps the one it was linked with (kvl-meta.json). A fresh full-history link uses
+  // "Chrome": with the "Desktop" identities WhatsApp now refuses requireFullSync with 428 before showing a QR.
+  const browser = meta.browser || (triedFullSync ? Browsers.macOS("Chrome") : Browsers.macOS("Desktop"));
   sock = makeWASocket({
-    auth, version, browser: Browsers.macOS("Desktop"), logger: pino({ level: process.env.WHATSAPP_QR_BAILEYS_LOG || "silent" }), markOnlineOnConnect: false,
+    auth, version, browser, logger: pino({ level: process.env.WHATSAPP_QR_BAILEYS_LOG || "silent" }), markOnlineOnConnect: false,
     // Monitoring lines ask the phone for its full chat history when they are (re)linked, like WhatsApp Web does.
     // Only on a FRESH link: changing this flag on an already-linked session makes WhatsApp drop the connection (428).
-    // WhatsApp can also refuse the full-sync (desktop) login on a fresh link with 428 before any QR appears; then
-    // fullSyncRefused makes every later attempt a normal link (recent history still arrives) instead of looping.
+    // If WhatsApp still refuses the full-sync link with 428 before any QR appears, fullSyncRefused makes every
+    // later attempt a normal link (recent history still arrives) instead of looping.
     syncFullHistory: triedFullSync,
     ...(IMPORT_HISTORY ? { shouldSyncHistoryMessage: () => true } : {}),
   });
@@ -144,6 +147,7 @@ async function start() {
     if (connection === "open") {
       state.conn = "open"; state.qr = null; state.me = sock.user?.id ?? null; log.info({ me: state.me }, "WhatsApp connected");
       if (!meta.firstLinkedAt) { meta.firstLinkedAt = Date.now(); saveMeta(meta); }
+      if (!meta.browser && browser[1] !== "Desktop") { meta.browser = browser; saveMeta(meta); }
       onConnectionState("open");
     }
     if (connection === "close") {
@@ -154,7 +158,7 @@ async function start() {
         log.warn("Logged out — clearing saved session and starting a fresh link");
         onConnectionState("logged_out", "WhatsApp logged this device out — re-link with a QR or pairing code");
         try { rmSync(AUTH_DIR, { recursive: true, force: true }); } catch {}
-        meta.firstLinkedAt = undefined; state.me = null; state.qr = null;
+        meta.firstLinkedAt = undefined; meta.browser = undefined; state.me = null; state.qr = null;
         setTimeout(start, 2000);
         return;
       }
