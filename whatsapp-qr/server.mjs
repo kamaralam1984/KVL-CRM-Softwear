@@ -15,7 +15,7 @@
 // use the official Cloud API mode instead.
 
 import http from "node:http";
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { timingSafeEqual } from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
@@ -98,7 +98,32 @@ function onConnectionState(st, reason = "") {
 const MAX_MEDIA = 16 * 1024 * 1024; // keep in step with lib/whatsapp/media.ts MAX_MEDIA_BYTES
 let fullSyncRefused = false;
 
+// Failover: while the VPS is down a standby server runs this same WhatsApp session. One session connected from two
+// places makes WhatsApp kick them in turn (and can log the device out), so this instance stays disconnected while
+// HOLD_FILE exists (the standby sets it as soon as it sees this server again, copies its newer session back, then
+// removes it), and for BOOT_GRACE_S after a reboot (time for the standby to notice and set the hold).
+const HOLD_FILE = process.env.WHATSAPP_QR_HOLD_FILE ?? "/etc/kvl-wa/failover.hold";
+const BOOT_GRACE_S = Number(process.env.WHATSAPP_QR_BOOT_GRACE_S ?? 240);
+function heldReason() {
+  if (HOLD_FILE && existsSync(HOLD_FILE)) return "failover hold";
+  try { if (Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]) < BOOT_GRACE_S) return "boot grace"; } catch {}
+  return null;
+}
+setInterval(() => {
+  if (sock && state.conn !== "held" && HOLD_FILE && existsSync(HOLD_FILE)) {
+    log.warn("failover hold set — disconnecting (the standby server has this session)");
+    try { sock.end(undefined); } catch {}
+  }
+}, 5000).unref();
+
 async function start() {
+  const held = heldReason();
+  if (held) {
+    if (state.conn !== "held") log.warn({ held }, "not connecting while held");
+    state.conn = "held"; state.qr = null;
+    setTimeout(start, 5000);
+    return;
+  }
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   const triedFullSync = IMPORT_HISTORY && !fullSyncRefused && !auth.creds?.registered && !auth.creds?.me;
@@ -137,7 +162,7 @@ async function start() {
         fullSyncRefused = true;
         log.warn("WhatsApp refused the full-history link (428) — linking without full history");
       }
-      onConnectionState("closed", `connection lost (code ${code ?? "?"})`);
+      if (!heldReason()) onConnectionState("closed", `connection lost (code ${code ?? "?"})`);
       log.warn({ code }, "connection closed — reconnecting in 5s");
       setTimeout(start, 5000);
     }
