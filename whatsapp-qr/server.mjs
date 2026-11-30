@@ -196,6 +196,22 @@ async function start() {
     }
   });
 
+  // Live calls → one CRM line per call when it ends (answered + duration, missed, declined). Mirrored only, never placed.
+  sock.ev.on("call", (calls) => {
+    for (const c of calls) {
+      if (c.isGroup) continue;
+      if (c.status === "offer") { liveCalls.set(c.id, { isVideo: Boolean(c.isVideo), at: c.date?.getTime?.() || Date.now() }); continue; }
+      const k = liveCalls.get(c.id) || { isVideo: Boolean(c.isVideo), at: c.date?.getTime?.() || Date.now() };
+      if (c.status === "accept") { liveCalls.set(c.id, { ...k, acceptedAt: Date.now() }); continue; }
+      if (!["timeout", "reject", "terminate"].includes(c.status)) continue;
+      liveCalls.delete(c.id);
+      const what = c.status === "reject" ? "Declined" : k.acceptedAt ? `Answered · ${fmtDuration((Date.now() - k.acceptedAt) / 1000)}` : "Missed";
+      const msg = { key: { remoteJid: c.from, remoteJidAlt: c.callerPn, id: `CALL${String(c.id).replace(/[^A-Za-z0-9]/g, "").slice(0, 40)}`, fromMe: false },
+        messageTimestamp: Math.floor(k.at / 1000), message: { conversation: `📞 Incoming ${k.isVideo ? "video" : "voice"} call · ${what}` } };
+      mirror(msg).catch((err) => log.warn({ err: String(err) }, "call mirror failed"));
+    }
+  });
+
   // Chat history from the phone (on link, or on demand via POST /history). Only imported on receive-only
   // (monitoring) lines, or when WHATSAPP_QR_IMPORT_HISTORY=1 — a sending line's whole history is not wanted.
   sock.ev.on("messaging-history.set", ({ messages = [], syncType }) => {
@@ -214,7 +230,20 @@ async function start() {
 const IMPORT_HISTORY = RECEIVE_ONLY || /^(1|true|yes|on)$/i.test(String(process.env.WHATSAPP_QR_IMPORT_HISTORY || ""));
 const HISTORY_DAYS = Number(process.env.WHATSAPP_QR_HISTORY_DAYS || 180);       // older history messages are skipped
 const HISTORY_MEDIA_DAYS = Number(process.env.WHATSAPP_QR_HISTORY_MEDIA_DAYS || 30); // older ones keep a label, no download
+// Chats whose media is always downloaded, however old (digits, comma-separated), e.g. a customer under review.
+const FULL_MEDIA = new Set(String(process.env.WHATSAPP_QR_FULL_MEDIA_NUMBERS || "").split(",").map((n) => n.replace(/\D/g, "")).filter(Boolean));
+
+// Calls. History has "missed call" stubs (no message body) and, from newer phones, call-log messages.
+const CALL_STUBS = { 40: "Missed voice call", 41: "Missed video call", 45: "Missed group voice call", 46: "Missed group video call" };
+const CALL_OUTCOMES = ["Connected", "Missed", "Failed", "Rejected", "Answered on another device", "Ongoing", "Silenced (Do Not Disturb)", "Silenced (unknown caller)"];
+const fmtDuration = (s) => { s = Math.round(Number(s) || 0); return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
+function callLogText(c) {
+  const outcome = CALL_OUTCOMES[Number(c.callOutcome ?? 0)] || "Call";
+  const dur = Number(c.durationSecs?.toNumber?.() ?? c.durationSecs ?? 0);
+  return `📞 ${c.isVideo ? "Video" : "Voice"} call · ${outcome}${dur > 0 ? ` · ${fmtDuration(dur)}` : ""}`;
+}
 let historyQueue = Promise.resolve();
+const liveCalls = new Map(); // call id → { isVideo, at, acceptedAt }
 
 /** Phone-number JID of a 1:1 chat (resolving @lid), or "" for groups / broadcasts / unresolvable chats. */
 async function chatJid(key) {
@@ -228,7 +257,12 @@ async function chatJid(key) {
 
 /** Forwards one message (either direction) to the CRM. Returns true when forwarded. */
 async function mirror(m, extra = {}) {
-  if (!m?.message || !m.key?.id) return false;
+  if (!m?.key?.id) return false;
+  if (!m.message) {
+    const stub = CALL_STUBS[Number(m.messageStubType)];
+    if (!stub) return false;
+    m = { ...m, message: { conversation: `📞 ${stub}` } };
+  }
   const jid = await chatJid(m.key);
   if (!jid) return false;
   // Unwrap disappearing / view-once / edited wrappers so their text and media still show.
@@ -237,6 +271,7 @@ async function mirror(m, extra = {}) {
   // message until someone deletes it in the CRM (monitoring of the sales numbers).
   if (msg.protocolMessage || msg.reactionMessage || msg.senderKeyDistributionMessage && Object.keys(msg).length === 1) return false;
   const body = msg.conversation || msg.extendedTextMessage?.text || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title
+    || (msg.callLogMesssage ? callLogText(msg.callLogMesssage) : "")
     || (msg.imageMessage ? "[image]" : msg.audioMessage ? "[voice note]" : msg.documentMessage ? "[document]" : msg.videoMessage ? "[video]" : msg.stickerMessage ? "[sticker]" : msg.locationMessage ? "[location]" : msg.contactMessage ? `[contact] ${msg.contactMessage.displayName || ""}`.trim() : "[message]");
   const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) * 1000;
   const ageDays = ts ? (Date.now() - ts) / 86_400_000 : 0;
@@ -244,7 +279,7 @@ async function mirror(m, extra = {}) {
   const kind = msg.imageMessage ? "image" : msg.audioMessage ? "audio" : msg.videoMessage ? "video" : msg.documentMessage ? "document" : msg.stickerMessage ? "sticker" : null;
   const caption = msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || "";
   let media, note = "";
-  if (kind && extra.history && ageDays > HISTORY_MEDIA_DAYS) note = " (older media — see the phone)";
+  if (kind && extra.history && ageDays > HISTORY_MEDIA_DAYS && !FULL_MEDIA.has(jid.split("@")[0])) note = " (older media — see the phone)";
   else if (kind) {
     try {
       // reuploadRequest: old media has expired on WhatsApp's servers — ask the phone to upload it again.
