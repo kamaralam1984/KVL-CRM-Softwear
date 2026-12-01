@@ -111,15 +111,18 @@ export async function getThread(conversationId: string, token?: string): Promise
     await db.from("conversations").update({ unread_count: 0 }).eq("id", conversationId);
     const { data } = await db.from("messages").select("*").eq("conversation_id", conversationId).order("created_at");
     const rows = (data ?? []) as Row[];
-    // Stored attachments: add their real type / name / size (media_mime, media_name, media_size) so the chat
+    // Stored attachments: add their real type / name / size (media_mime, media_name, media_size; media_missing when the file is gone) so the chat
     // renders each one correctly (photo, video, voice note, document card) instead of guessing from the label.
     const ids = [...new Set(rows.map((m) => storedMediaId(String(m.media_url ?? ""))).filter((x): x is string => Boolean(x)))];
     if (ids.length) {
       const { data: meta } = await db.from("wa_media").select("id,mime,filename,size").in("id", ids);
       const byId = new Map(((meta ?? []) as Row[]).map((r) => [String(r.id), r]));
       for (const m of rows) {
-        const r = byId.get(storedMediaId(String(m.media_url ?? "")) ?? "");
-        if (r) Object.assign(m, { media_mime: r.mime, media_name: r.filename, media_size: r.size });
+        const mid = storedMediaId(String(m.media_url ?? ""));
+        if (!mid) continue;
+        const r = byId.get(mid);
+        // No stored row: the file is gone (deleted, or saved in a database the CRM no longer uses) — say so in the chat.
+        Object.assign(m, r ? { media_mime: r.mime, media_name: r.filename, media_size: r.size } : { media_missing: true });
       }
     }
     return rows;

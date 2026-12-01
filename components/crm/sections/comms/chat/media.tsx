@@ -3,10 +3,10 @@
 // Stored attachments come with their real type from getThread (media_mime / media_name / media_size); older
 // rows and external links fall back to the message label ("[video] …") and then the URL's extension.
 import { useState } from "react";
-import { Download, ExternalLink, FileText, FileSpreadsheet, FileAudio, FileVideo, File as FileIcon, Maximize2 } from "lucide-react";
+import { Download, ExternalLink, FileText, FileSpreadsheet, FileAudio, FileVideo, File as FileIcon, FileX, Maximize2 } from "lucide-react";
 import { s, type Row } from "../ui";
 
-export interface MediaInfo { url: string; mime: string; name: string; size: number; caption: string; label: string }
+export interface MediaInfo { url: string; mime: string; name: string; size: number; caption: string; label: string; missing?: boolean }
 export type ViewKind = "image" | "sticker" | "video" | "audio" | "document" | "unknown";
 
 const LABEL = /^\[(image|video|voice note|audio|document|sticker|media)\]\s*/i;
@@ -22,7 +22,7 @@ export function mediaOf(m: Row): MediaInfo | null {
     text = text.slice(0, hit.index);
   }
   const label = text.trim();
-  return { url, mime: s(m.media_mime).toLowerCase(), name: s(m.media_name), size: Number(m.media_size) || 0, label, caption: label.replace(LABEL, "").trim() };
+  return { url, mime: s(m.media_mime).toLowerCase(), name: s(m.media_name), size: Number(m.media_size) || 0, label, caption: label.replace(LABEL, "").trim(), missing: m.media_missing === true };
 }
 
 const ext = (url: string) => (/\.([a-z0-9]{2,5})$/i.exec(url.split(/[?#]/)[0])?.[1] ?? "").toLowerCase();
@@ -93,6 +93,20 @@ export function DocCard({ info, kind, note }: { info: MediaInfo; kind: ViewKind;
   );
 }
 
+/** The message had an attachment whose file no longer exists on the server — no dead Open/Download buttons. */
+export function MissingCard({ info, kind }: { info: MediaInfo; kind: ViewKind }) {
+  const what = kind === "image" || kind === "sticker" ? "Photo" : kind === "video" ? "Video" : kind === "audio" ? "Voice note" : "File";
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-dashed border-white/[0.1] p-1.5 pr-3 w-[16rem] max-w-full whitespace-normal">
+      <span className="h-10 w-10 shrink-0 grid place-items-center rounded-lg bg-white/[0.04] text-slate-500" aria-hidden><FileX size={18} /></span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-medium text-slate-300 truncate">{info.name || what} not available</p>
+        <p className="text-[10px] text-slate-500">The file is no longer stored — see the phone</p>
+      </div>
+    </div>
+  );
+}
+
 /** Can this browser play the clip? (WhatsApp voice notes are Ogg/Opus, which older iPhones can't.) */
 function playable(tag: "audio" | "video", mime: string): boolean {
   if (!mime || typeof document === "undefined") return true;
@@ -104,6 +118,7 @@ export function MessageMedia({ info, onOpen, onLoad }: { info: MediaInfo; onOpen
   const [broken, setBroken] = useState(false);
   const name = displayName(info, kind);
 
+  if (info.missing) return <MissingCard info={info} kind={kind} />;
   if (broken) return <DocCard info={info} kind={kind} note={kind === "audio" ? "Can't play here — download to listen" : kind === "video" ? "Can't play here — download to watch" : "Preview unavailable — open or download"} />;
 
   if (kind === "image" || kind === "sticker" || kind === "unknown") {

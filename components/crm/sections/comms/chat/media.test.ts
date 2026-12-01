@@ -48,3 +48,10 @@ describe("downloadUrl / displayName", () => {
     expect(displayName(mediaOf({ media_url: stored, body: "[voice note]" })!, "audio")).toBe("Voice note");
   });
 });
+
+describe("missing files", () => {
+  it("flags an attachment whose stored file is gone", () => {
+    expect(mediaOf({ media_url: stored, body: "", media_missing: true })?.missing).toBe(true);
+    expect(mediaOf({ media_url: stored, body: "[image]", media_mime: "image/jpeg" })?.missing).toBe(false);
+  });
+});

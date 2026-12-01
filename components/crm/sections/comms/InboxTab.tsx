@@ -27,6 +27,7 @@ export default function InboxTab() {
   const [lines] = useLoad(() => getWaLineNumbers(token()), [] as WaLineInfo[], 60_000);
   const [lineFilter, setLineFilter] = useState<number | "all">("all");
   const [confirmMsg, setConfirmMsg] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null); // phone: message whose Copy/Delete are shown
   const [confirmChat, setConfirmChat] = useState(false);
   const [forEveryone, setForEveryone] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
@@ -81,7 +82,7 @@ export default function InboxTab() {
   const onMediaLoad = useCallback(() => { if (atBottom.current) toBottom(); }, [toBottom]);
 
   const open = async (c: Row) => {
-    setActive(c); setNote(""); setConfirmMsg(null); setConfirmChat(false); setShowMedia(false); setViewer(null);
+    setActive(c); setNote(""); setConfirmMsg(null); setPicked(null); setConfirmChat(false); setShowMedia(false); setViewer(null);
     setThread([]); setUnseen(0); setAway(false); seenLen.current = 0; atBottom.current = true; jumpOnLoad.current = true; setLoadingThread(true);
     try { setThread(await getThread(s(c.id), token())); } catch { setNote("Couldn't load this chat — check your connection."); }
     finally { setLoadingThread(false); }
@@ -130,7 +131,7 @@ export default function InboxTab() {
     for (const m of thread) {
       if (s(m.status) === "deleted") continue;
       const info = mediaOf(m);
-      if (!info) continue;
+      if (!info || info.missing) continue;
       const kind = viewKind(info), id = s(m.id);
       let vi: number | null = null;
       if (kind === "image" || kind === "sticker" || kind === "video" || kind === "unknown") {
@@ -227,7 +228,7 @@ export default function InboxTab() {
               </div>
             )}
 
-            {showMedia ? <MediaGallery key={activeId} entries={gallery} onOpen={setViewer} /> : (
+            {showMedia ? <MediaGallery key={`media-${activeId}`} entries={gallery} onOpen={setViewer} /> : (
               <div className="relative flex-1 min-h-0">
                 <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain px-2 sm:px-4 py-3" aria-busy={loadingThread}>
                   {loadingThread && thread.length === 0 && (
@@ -243,7 +244,8 @@ export default function InboxTab() {
                     const newDay = i === 0 || dayKey(m.created_at) !== dayKey(thread[i - 1].created_at);
                     const vi = viewerIndexOf.get(id);
                     const actions = !deleted && (
-                      <div className="flex flex-col opacity-70 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                      // Phone: tap a message to show its Copy / Delete; desktop: on hover / keyboard focus.
+                      <div className={`${picked === id || confirmMsg === id ? "flex" : "hidden sm:flex"} flex-col sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity`}>
                         {text && <button type="button" onClick={() => copy(text)} aria-label="Copy message" title="Copy" className="h-8 w-8 grid place-items-center rounded-lg text-slate-500 hover:text-slate-200"><Copy size={12} aria-hidden /></button>}
                         <button type="button" onClick={() => setConfirmMsg(confirmMsg === id ? null : id)} aria-label="Delete message" title="Delete message" className="h-8 w-8 grid place-items-center rounded-lg text-slate-500 hover:text-rose-400"><Trash2 size={12} aria-hidden /></button>
                       </div>
@@ -253,7 +255,8 @@ export default function InboxTab() {
                         {newDay && <div className="flex justify-center my-3"><span className="px-3 py-1 rounded-full bg-white/[0.06] text-[10px] font-medium text-slate-400">{dayLabel(m.created_at)}</span></div>}
                         <div className={`group flex items-start gap-1 mb-1.5 ${out ? "justify-end" : ""}`}>
                           {out && actions}
-                          <div className={`min-w-0 max-w-[85%] sm:max-w-[70%] rounded-2xl ${info ? "p-1" : "px-3 py-1.5"} text-[13px] sm:text-xs leading-relaxed ${out ? "bg-[#c9a84c]/15 text-slate-100 rounded-tr-md" : "bg-white/[0.06] text-slate-200 rounded-tl-md"}`}>
+                          <div onClick={(e) => { if (!(e.target as HTMLElement).closest("a,button,video,audio,select,input")) setPicked((p) => (p === id ? null : id)); }}
+                            className={`min-w-0 max-w-[85%] sm:max-w-[70%] rounded-2xl ${info ? "p-1" : "px-3 py-1.5"} text-[13px] sm:text-xs leading-relaxed ${out ? "bg-[#c9a84c]/15 text-slate-100 rounded-tr-md" : "bg-white/[0.06] text-slate-200 rounded-tl-md"}`}>
                             {deleted ? <span className="italic text-slate-500 flex items-center gap-1 px-2 py-0.5"><Ban size={12} aria-hidden /> This message was deleted</span> : <>
                               {info && <MessageMedia info={info} onOpen={vi != null ? () => setViewer(vi) : undefined} onLoad={onMediaLoad} />}
                               {text && <p className={`whitespace-pre-wrap break-words ${info ? "px-2 pt-1" : ""}`}><Linkified text={text} /></p>}
@@ -286,7 +289,7 @@ export default function InboxTab() {
               </div>
             )}
             {note && <p className="px-3 pt-1.5 text-[11px] text-slate-400 shrink-0" role="status">{note}</p>}
-            <Composer key={activeId} conversation={active} quick={quick} templates={tpls} onSent={refreshThread} onNote={setNote} />
+            <Composer key={`reply-${activeId}`} conversation={active} quick={quick} templates={tpls} onSent={refreshThread} onNote={setNote} />
           </>)}
         </section>
       </div>
