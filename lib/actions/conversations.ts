@@ -177,14 +177,24 @@ export async function recordInboundMessage(
  * One message from the phone's chat history (either direction), stored at its original time.
  * Triggers nothing (no unread bump, auto-reply, drip or alert) — it only fills in the conversation. Deduped by provider id.
  */
+/** Body the WhatsApp line used to store for message types it couldn't read (polls, albums, locations, video notes…). */
+const isUnreadablePlaceholder = (body: string) => /^\[message\]( \(.*\))?$/.test(body.trim());
+
 export async function recordHistoryMessage(p: { phone: string; body: string; providerMessageId: string; mediaUrl?: string; waLine?: number; fromMe: boolean; at?: Date }): Promise<{ duplicate?: boolean }> {
   await requirePermission("whatsapp", "create");
   const conversationId = await ensureConversation("whatsapp", p.phone, p.phone);
   if (!conversationId) return {};
   try {
     const db = getDb();
-    const { data: dup } = await db.from("messages").select("id").eq("provider_message_id", p.providerMessageId).limit(1);
-    if (dup?.length) return { duplicate: true };
+    const { data: dup } = await db.from("messages").select("id,body,media_url").eq("provider_message_id", p.providerMessageId).limit(1);
+    if (dup?.length) {
+      // Imported before the line could read this message type ("[message]") — now it can: fill in the real text / file.
+      const old = dup[0] as { id: string; body?: string | null; media_url?: string | null };
+      if (isUnreadablePlaceholder(String(old.body ?? "")) && p.body && !isUnreadablePlaceholder(p.body)) {
+        await db.from("messages").update({ body: p.body, ...(p.mediaUrl && !old.media_url ? { media_url: p.mediaUrl } : {}) }).eq("id", old.id);
+      }
+      return { duplicate: true };
+    }
     const at = p.at && !Number.isNaN(p.at.getTime()) && p.at.getTime() <= Date.now() + 60_000 ? p.at : new Date();
     const line = p.waLine && Number.isInteger(p.waLine) && p.waLine >= 1 && p.waLine <= 20 ? p.waLine : undefined;
     const { error } = await db.from("messages").insert({

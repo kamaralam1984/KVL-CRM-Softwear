@@ -19,7 +19,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node
 import { timingSafeEqual } from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, downloadMediaMessage, normalizeMessageContent } from "@whiskeysockets/baileys";
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, downloadMediaMessage, normalizeMessageContent, extractMessageContent } from "@whiskeysockets/baileys";
 
 const PORT = Number(process.env.WHATSAPP_QR_PORT || 4002);
 const SECRET = process.env.WHATSAPP_QR_SECRET;
@@ -253,6 +253,48 @@ function callLogText(c) {
   const dur = Number(c.durationSecs?.toNumber?.() ?? c.durationSecs ?? 0);
   return `📞 ${c.isVideo ? "Video" : "Voice"} call · ${outcome}${dur > 0 ? ` · ${fmtDuration(dur)}` : ""}`;
 }
+// Message content keys that carry nothing to show in a chat: album containers (their photos arrive as their own
+// messages), pins, keep-in-chat, poll votes, encrypted reactions, key exchange and bare context info.
+const SILENT_TYPES = new Set(["messageContextInfo", "senderKeyDistributionMessage", "albumMessage", "pinInChatMessage", "keepInChatMessage",
+  "pollUpdateMessage", "encReactionMessage", "reactionMessage", "protocolMessage", "encEventResponseMessage", "eventResponseMessage",
+  "secretEncryptedMessage", "botInvokeMessage", "placeholderMessage", "messageHistoryBundle", "messageHistoryNotice", "deviceSentMessage"]);
+const mapsLink = (l) => (l?.degreesLatitude != null && l?.degreesLongitude != null ? ` https://maps.google.com/?q=${l.degreesLatitude},${l.degreesLongitude}` : "");
+const bullet = (opts) => (opts || []).map((o) => `• ${o.optionName ?? o.title ?? o}`).join("\n");
+
+/** Readable text for a message's content, null when it carries nothing worth showing (see SILENT_TYPES).
+ *  Media types return their "[image]"-style label; the caller adds the caption and downloads the file. */
+function describe(msg) {
+  const poll = msg.pollCreationMessage || msg.pollCreationMessageV2 || msg.pollCreationMessageV3 || msg.pollCreationMessageV5;
+  const loc = msg.locationMessage || msg.liveLocationMessage;
+  const im = msg.interactiveMessage;
+  const text = msg.conversation || msg.extendedTextMessage?.text
+    || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title || msg.templateButtonReplyMessage?.selectedDisplayText
+    || msg.interactiveResponseMessage?.body?.text
+    || (im ? [im.header?.title, im.body?.text, im.footer?.text].filter(Boolean).join("\n") : "")
+    || (msg.listMessage ? [msg.listMessage.title, msg.listMessage.description].filter(Boolean).join("\n") : "")
+    || (msg.callLogMesssage ? callLogText(msg.callLogMesssage) : "")
+    || (poll ? `📊 Poll: ${poll.name || ""}\n${bullet(poll.options)}`.trim() : "")
+    || (msg.eventMessage ? `📅 Event: ${msg.eventMessage.name || ""}${msg.eventMessage.description ? `\n${msg.eventMessage.description}` : ""}` : "")
+    || (msg.productMessage ? `🛍 ${msg.productMessage.product?.title || "Product"}${msg.productMessage.body ? `\n${msg.productMessage.body}` : ""}` : "")
+    || (msg.orderMessage ? `🧾 Order · ${msg.orderMessage.itemCount ?? ""} item(s)${msg.orderMessage.message ? `\n${msg.orderMessage.message}` : ""}` : "")
+    || (msg.groupInviteMessage ? `[group invite] ${msg.groupInviteMessage.groupName || ""}`.trim() : "")
+    || (msg.requestPaymentMessage || msg.sendPaymentMessage ? "[payment]" : "")
+    || (msg.contactsArrayMessage ? `[contacts] ${(msg.contactsArrayMessage.contacts || []).map((c) => c.displayName).filter(Boolean).join(", ")}`.trim() : "");
+  if (text) return text;
+  if (msg.imageMessage) return "[image]";
+  if (msg.audioMessage) return "[voice note]";
+  if (msg.documentMessage) return "[document]";
+  if (msg.videoMessage || msg.ptvMessage) return "[video]";
+  if (msg.stickerMessage) return "[sticker]";
+  if (msg.stickerPackMessage) return "[sticker pack]";
+  if (loc) return `📍 ${msg.liveLocationMessage ? "Live location" : "Location"}${loc.name ? ` · ${loc.name}` : ""}${loc.address ? ` · ${loc.address}` : ""}${mapsLink(loc)}`;
+  if (msg.contactMessage) return `[contact] ${msg.contactMessage.displayName || ""}`.trim();
+  const types = Object.keys(msg).filter((k) => !SILENT_TYPES.has(k));
+  if (!types.length) return null;
+  log.info({ types }, "unsupported message type"); // type names only, never content
+  return "[unsupported message — see the phone]";
+}
+
 let historyQueue = Promise.resolve();
 const liveCalls = new Map(); // call id → { isVideo, at, acceptedAt }
 
@@ -276,19 +318,20 @@ async function mirror(m, extra = {}) {
   }
   const jid = await chatJid(m.key);
   if (!jid) return false;
-  // Unwrap disappearing / view-once / edited wrappers so their text and media still show.
-  const msg = normalizeMessageContent(m.message) || m.message;
+  // Unwrap disappearing / view-once / edited / template wrappers (and animated stickers) so their text and media still show.
+  let msg = extractMessageContent(m.message) || normalizeMessageContent(m.message) || m.message;
+  if (msg.lottieStickerMessage?.message) msg = msg.lottieStickerMessage.message;
   // Deletes ("delete for everyone"), edits and reactions are NOT forwarded: the CRM keeps the original
   // message until someone deletes it in the CRM (monitoring of the sales numbers).
-  if (msg.protocolMessage || msg.reactionMessage || msg.senderKeyDistributionMessage && Object.keys(msg).length === 1) return false;
-  const body = msg.conversation || msg.extendedTextMessage?.text || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title
-    || (msg.callLogMesssage ? callLogText(msg.callLogMesssage) : "")
-    || (msg.imageMessage ? "[image]" : msg.audioMessage ? "[voice note]" : msg.documentMessage ? "[document]" : msg.videoMessage ? "[video]" : msg.stickerMessage ? "[sticker]" : msg.locationMessage ? "[location]" : msg.contactMessage ? `[contact] ${msg.contactMessage.displayName || ""}`.trim() : "[message]");
+  if (msg.protocolMessage || msg.reactionMessage) return false;
+  const body = describe(msg);
+  if (body == null) return false; // album container, pin, poll vote, key exchange… — nothing to show
   const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) * 1000;
   const ageDays = ts ? (Date.now() - ts) / 86_400_000 : 0;
   if (extra.history && ageDays > HISTORY_DAYS) return false;
-  const kind = msg.imageMessage ? "image" : msg.audioMessage ? "audio" : msg.videoMessage ? "video" : msg.documentMessage ? "document" : msg.stickerMessage ? "sticker" : null;
-  const caption = msg.imageMessage?.caption || msg.videoMessage?.caption || msg.documentMessage?.caption || "";
+  const kind = msg.imageMessage ? "image" : msg.audioMessage ? "audio" : msg.videoMessage || msg.ptvMessage ? "video" : msg.documentMessage ? "document" : msg.stickerMessage ? "sticker" : null;
+  const inner = kind && (msg[`${kind}Message`] || (kind === "video" ? msg.ptvMessage : null));
+  const caption = inner?.caption || "";
   let media, note = "";
   if (kind && extra.history && ageDays > HISTORY_MEDIA_DAYS && !FULL_MEDIA.has(jid.split("@")[0])) note = " (older media — see the phone)";
   else if (kind) {
@@ -296,7 +339,6 @@ async function mirror(m, extra = {}) {
       // reuploadRequest: old media has expired on WhatsApp's servers — ask the phone to upload it again.
       const buf = await downloadMediaMessage({ ...m, message: msg }, "buffer", {}, { reuploadRequest: sock.updateMediaMessage, logger: log });
       if (buf?.length && buf.length <= MAX_MEDIA) {
-        const inner = msg[`${kind}Message`];
         media = { kind, mime: inner?.mimetype || "", filename: inner?.fileName || "", b64: buf.toString("base64") };
       } else if (buf?.length) note = ` (${(buf.length / 1048576).toFixed(1)} MB — too large to save, see the phone)`;
     } catch (err) { log.warn({ err: String(err) }, "media download failed — forwarding text only"); note = " (media no longer available)"; }
