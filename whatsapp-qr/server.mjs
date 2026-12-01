@@ -116,6 +116,17 @@ setInterval(() => {
   }
 }, 5000).unref();
 
+// WhatsApp Web client version to log in with. WhatsApp rejects outdated versions with 405 on every login (it did on
+// 2026-12-01 for 2.3000.1043857760, which is what fetchLatestBaileysVersion still returned), so use the newest of: the
+// version Baileys publishes, the known-good floor below, and WHATSAPP_QR_WA_VERSION ("2,3000,NNN") for hot fixes.
+const WA_VERSION_FLOOR = [2, 3000, 1056491763];
+async function waVersion() {
+  const fetched = await fetchLatestBaileysVersion().then((r) => r.version).catch(() => null);
+  const env = String(process.env.WHATSAPP_QR_WA_VERSION || "").split(/[.,]/).map(Number);
+  const candidates = [fetched, WA_VERSION_FLOOR, env.length === 3 && env.every(Number.isFinite) ? env : null].filter(Boolean);
+  return candidates.reduce((a, b) => (b[0] - a[0] || b[1] - a[1] || b[2] - a[2]) > 0 ? b : a);
+}
+
 async function start() {
   const held = heldReason();
   if (held) {
@@ -125,7 +136,7 @@ async function start() {
     return;
   }
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  const version = await waVersion();
   const triedFullSync = IMPORT_HISTORY && !fullSyncRefused && !auth.creds?.registered && !auth.creds?.me;
   // Browser identity: a session keeps the one it was linked with (kvl-meta.json). A fresh full-history link uses
   // "Chrome": with the "Desktop" identities WhatsApp now refuses requireFullSync with 428 before showing a QR.
