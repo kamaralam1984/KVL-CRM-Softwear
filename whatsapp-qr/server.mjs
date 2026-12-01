@@ -266,11 +266,15 @@ const bullet = (opts) => (opts || []).map((o) => `• ${o.optionName ?? o.title 
 function describe(msg) {
   const poll = msg.pollCreationMessage || msg.pollCreationMessageV2 || msg.pollCreationMessageV3 || msg.pollCreationMessageV5;
   const loc = msg.locationMessage || msg.liveLocationMessage;
-  const im = msg.interactiveMessage;
+  // Business templates: newer ones wrap an interactive message (header / body / footer + buttons) instead of the
+  // hydrated template that extractMessageContent already unwraps.
+  const im = msg.interactiveMessage || msg.templateMessage?.interactiveMessageTemplate;
+  const ht = msg.templateMessage?.hydratedTemplate || msg.templateMessage?.hydratedFourRowTemplate || msg.templateMessage?.fourRowTemplate;
   const text = msg.conversation || msg.extendedTextMessage?.text
     || msg.buttonsResponseMessage?.selectedDisplayText || msg.listResponseMessage?.title || msg.templateButtonReplyMessage?.selectedDisplayText
     || msg.interactiveResponseMessage?.body?.text
     || (im ? [im.header?.title, im.body?.text, im.footer?.text].filter(Boolean).join("\n") : "")
+    || (ht ? [ht.hydratedTitleText, ht.hydratedContentText || ht.contentText, ht.hydratedFooterText].filter(Boolean).join("\n") : "")
     || (msg.listMessage ? [msg.listMessage.title, msg.listMessage.description].filter(Boolean).join("\n") : "")
     || (msg.callLogMesssage ? callLogText(msg.callLogMesssage) : "")
     || (poll ? `📊 Poll: ${poll.name || ""}\n${bullet(poll.options)}`.trim() : "")

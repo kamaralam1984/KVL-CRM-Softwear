@@ -177,8 +177,9 @@ export async function recordInboundMessage(
  * One message from the phone's chat history (either direction), stored at its original time.
  * Triggers nothing (no unread bump, auto-reply, drip or alert) — it only fills in the conversation. Deduped by provider id.
  */
-/** Body the WhatsApp line used to store for message types it couldn't read (polls, albums, locations, video notes…). */
-const isUnreadablePlaceholder = (body: string) => /^\[message\]( \(.*\))?$/.test(body.trim());
+/** Body the WhatsApp line stores for a message type it can't read (older lines: "[message]"; now
+ *  "[unsupported message — see the phone]") — replaced by the real text once a newer line can read it. */
+const isUnreadablePlaceholder = (body: string) => /^(\[message\]( \(.*\))?|\[unsupported message[^\]]*\])$/.test(body.trim());
 
 export async function recordHistoryMessage(p: { phone: string; body: string; providerMessageId: string; mediaUrl?: string; waLine?: number; fromMe: boolean; at?: Date }): Promise<{ duplicate?: boolean }> {
   await requirePermission("whatsapp", "create");
