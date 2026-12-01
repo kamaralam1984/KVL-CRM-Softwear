@@ -8,6 +8,8 @@ export async function logOutboundMessage(p: {
   providerId?: string; mock?: boolean; markAutoReply?: boolean;
   /** WhatsApp QR line that sent it (from SendResult.waLine). */
   waLine?: number;
+  /** Attachment shown in the chat (messages.media_url). */
+  mediaUrl?: string;
 }): Promise<void> {
   if (!dbConfigured()) return;
   try {
@@ -19,7 +21,7 @@ export async function logOutboundMessage(p: {
       id = created?.id as string | undefined;
     }
     if (!id) return;
-    await db.from("messages").insert({ conversation_id: id, direction: "outbound", body: p.body, provider_message_id: p.providerId ?? null, sent_by: p.sentBy, status: p.mock ? "mock" : "sent", ...(p.waLine ? { wa_line: p.waLine } : {}) });
+    await db.from("messages").insert({ conversation_id: id, direction: "outbound", body: p.body, provider_message_id: p.providerId ?? null, sent_by: p.sentBy, status: p.mock ? "mock" : "sent", ...(p.waLine ? { wa_line: p.waLine } : {}), ...(p.mediaUrl ? { media_url: p.mediaUrl } : {}) });
     const now = new Date().toISOString();
     await db.from("conversations").update({ last_message_at: now, ...(p.markAutoReply ? { last_auto_reply_at: now } : {}) }).eq("id", id);
   } catch (err) { console.error("[messaging] logOutboundMessage failed:", err); }

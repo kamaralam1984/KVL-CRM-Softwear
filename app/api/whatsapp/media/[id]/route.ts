@@ -1,6 +1,9 @@
 // Serves a stored inbound WhatsApp attachment. Access needs the HMAC `sig` issued when it was saved
 // (lib/whatsapp/media.ts) — the URL alone is not enough. Content is user-supplied, so it is served with
-// nosniff + a sandboxing CSP, and only known-safe types render inline.
+// nosniff + a sandboxing CSP, and only known-safe types render inline. `?dl=1` forces a download
+// (the chat's "Download" button — mobile browsers ignore <a download> on some types).
+// PDFs skip the `sandbox` directive: Chrome's PDF viewer refuses to render in a sandboxed document
+// ("This page has been blocked"), and the viewer runs no page script anyway.
 
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
@@ -19,13 +22,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!data) return new NextResponse("Not found", { status: 404 });
   const mime = String(data.mime || "application/octet-stream");
   const safe = INLINE.test(mime);
+  const download = req.nextUrl.searchParams.get("dl") === "1";
+  const pdf = /^application\/pdf(;|$)/i.test(mime);
   const name = String(data.filename || "attachment").replace(/[^\w.\- ]/g, "_");
   const buf = Buffer.from(String(data.data_b64), "base64");
   const headers: Record<string, string> = {
     "Content-Type": safe ? mime : "application/octet-stream",
-    "Content-Disposition": `${safe ? "inline" : "attachment"}; filename="${name}"`,
+    "Content-Disposition": `${safe && !download ? "inline" : "attachment"}; filename="${name}"`,
     "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "sandbox; default-src 'none'",
+    "Content-Security-Policy": pdf ? "default-src 'none'; object-src 'self'; frame-ancestors 'self'" : "sandbox; default-src 'none'",
     "Cache-Control": "private, max-age=86400",
     "Accept-Ranges": "bytes",
   };

@@ -63,3 +63,30 @@ export async function downloadTwilioMedia(url: string, mime: string): Promise<Do
     return { data: Buffer.from(await res.arrayBuffer()), mime: mime || res.headers.get("content-type") || "" };
   } catch (err) { console.error("[wa-media] twilio download failed:", err); return null; }
 }
+
+/** Stored-media URLs look like /api/whatsapp/media/<uuid>[/<file name>]?sig=… (optionally absolute) — the uuid, or null for any other link. */
+export function storedMediaId(url: string): string | null {
+  const m = /^(?:https?:\/\/[^/]+)?\/api\/whatsapp\/media\/([0-9a-f-]{36})(?:[/?]|$)/i.exec(url.trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
+/** Cheap content check: the first bytes must match what the declared type claims (a renamed .exe is refused). */
+export function looksLike(mime: string, head: Uint8Array): boolean {
+  const at = (sig: number[], off = 0) => sig.every((b, i) => head[off + i] === b);
+  switch (mime) {
+    case "image/jpeg": return at([0xff, 0xd8, 0xff]);
+    case "image/png": return at([0x89, 0x50, 0x4e, 0x47]);
+    case "image/webp": return at([0x52, 0x49, 0x46, 0x46]) && at([0x57, 0x45, 0x42, 0x50], 8);
+    case "video/mp4": case "video/3gpp": return at([0x66, 0x74, 0x79, 0x70], 4); // "ftyp"
+    case "application/pdf": return at([0x25, 0x50, 0x44, 0x46]); // %PDF
+    case "application/msword": case "application/vnd.ms-excel": case "application/vnd.ms-powerpoint": return at([0xd0, 0xcf, 0x11, 0xe0]);
+    case "text/plain": case "text/csv": return !head.includes(0);
+    default: return at([0x50, 0x4b, 0x03, 0x04]); // OOXML (docx/xlsx/pptx) is a zip
+  }
+}
+
+/** A file name safe for a URL path segment / Content-Disposition, ending in the type's extension. */
+export function safeMediaName(name: string, ext: string): string {
+  const base = name.replace(/\.[^.]*$/, "").replace(/[^\w\- ]+/g, "_").replace(/\s+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 60);
+  return `${base || "file"}.${ext}`;
+}

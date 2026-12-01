@@ -17,7 +17,8 @@ import { logCallOutcome } from "@/lib/telephony/outcomes";
 import type { CallOutcome } from "@/lib/telephony/outcomeTypes";
 import { normalizePhone } from "@/lib/identity/resolve";
 import { waEnv } from "@/lib/whatsapp/config";
-import { whatsappProvider, qrLines, isReceiveOnlyLine, receiveOnlyNumbers } from "@/lib/messaging/whatsappProviders";
+import { whatsappProvider, qrLines, isReceiveOnlyLine, receiveOnlyNumbers, mediaKind } from "@/lib/messaging/whatsappProviders";
+import { storedMediaId, mediaLabel } from "@/lib/whatsapp/media";
 
 type Row = Record<string, unknown>;
 const ok = async (t: string | undefined, a: "read" | "create" | "update" | "delete") => assertCan(t, "automation", a);
@@ -108,7 +109,20 @@ export async function getThread(conversationId: string, token?: string): Promise
   try {
     const db = getDb();
     await db.from("conversations").update({ unread_count: 0 }).eq("id", conversationId);
-    const { data } = await db.from("messages").select("*").eq("conversation_id", conversationId).order("created_at"); return (data ?? []) as Row[];
+    const { data } = await db.from("messages").select("*").eq("conversation_id", conversationId).order("created_at");
+    const rows = (data ?? []) as Row[];
+    // Stored attachments: add their real type / name / size (media_mime, media_name, media_size) so the chat
+    // renders each one correctly (photo, video, voice note, document card) instead of guessing from the label.
+    const ids = [...new Set(rows.map((m) => storedMediaId(String(m.media_url ?? ""))).filter((x): x is string => Boolean(x)))];
+    if (ids.length) {
+      const { data: meta } = await db.from("wa_media").select("id,mime,filename,size").in("id", ids);
+      const byId = new Map(((meta ?? []) as Row[]).map((r) => [String(r.id), r]));
+      for (const m of rows) {
+        const r = byId.get(storedMediaId(String(m.media_url ?? "")) ?? "");
+        if (r) Object.assign(m, { media_mime: r.mime, media_name: r.filename, media_size: r.size });
+      }
+    }
+    return rows;
   } catch (e) { fail(e); return []; }
 }
 export async function assignConversationTo(conversationId: string, assignee: string, token?: string): Promise<boolean> {
@@ -129,12 +143,17 @@ export async function sendHumanMessage(p: {
 }, token?: string): Promise<{ ok: boolean; detail?: string }> {
   await requirePermission("whatsapp", "create", token);
   if (!(await ok(token, "create"))) return { ok: false, detail: "Forbidden" };
+  const mediaUrl = p.channel === "sms" || p.template ? undefined : p.mediaUrl?.trim() || undefined;
+  if (mediaUrl && !/^https?:\/\//i.test(mediaUrl)) return { ok: false, detail: "The attachment link must start with https://" };
   const r = p.channel === "sms" ? await sendSms(p.phone, p.body)
     : p.template ? await sendWhatsAppTemplate(p.phone, { ...p.template, fallbackBody: p.body })
-    : p.mediaUrl ? await sendWhatsAppMedia(p.phone, p.mediaUrl, p.body)
+    : mediaUrl ? await sendWhatsAppMedia(p.phone, mediaUrl, p.body)
     : await sendWhatsApp(p.phone, p.body);
   if (!r.ok) return { ok: false, detail: r.detail };
-  await logOutboundMessage({ channel: p.channel, phone: p.phone, body: p.mediaUrl ? `${p.body}\n[media] ${p.mediaUrl}`.trim() : p.body, sentBy: "human", providerId: r.providerMessageId, mock: r.mock, waLine: r.waLine });
+  // The chat shows the attachment from media_url: our own uploads as a same-origin path (works on every
+  // domain the CRM is served from), other links as given. The text stays the caption, or "[image]" etc.
+  const shownMedia = mediaUrl && storedMediaId(mediaUrl) ? mediaUrl.replace(/^https?:\/\/[^/]+/i, "") : mediaUrl;
+  await logOutboundMessage({ channel: p.channel, phone: p.phone, body: mediaUrl ? p.body.trim() || mediaLabel(mediaKind(mediaUrl)) : p.body, mediaUrl: shownMedia, sentBy: "human", providerId: r.providerMessageId, mock: r.mock, waLine: r.waLine });
   await handleHumanReply({ phone: p.phone });
   return { ok: true, detail: r.mock ? "Logged (provider not configured)" : "Sent" };
 }

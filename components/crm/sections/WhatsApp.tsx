@@ -26,7 +26,7 @@ export default function WhatsApp() {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("chats");
   const Active = TABS.find((t) => t.id === tab)!.el;
   return (
-    <div className="h-full flex flex-col p-5 gap-4">
+    <div className="h-full flex flex-col p-3 sm:p-5 gap-3 sm:gap-4">
       <div className="flex gap-1 p-1 bg-white/[0.03] rounded-xl border border-crm-border w-fit max-w-full overflow-x-auto" role="tablist" aria-label="WhatsApp CRM">
         {TABS.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
