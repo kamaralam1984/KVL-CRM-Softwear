@@ -19,12 +19,31 @@ const Tick = ({ status }: { status: string }) =>
 
 const NEAR_BOTTOM = 120;
 
+// The number tabs arrive after the chats (the server asks each WhatsApp line for its status, up to ~4 s).
+// Remember whether this account has several lines — in memory for this visit, plus a yes/no flag in this
+// browser for the next one (no chat data is stored) — and hold the row's space until they arrive, so the
+// list doesn't jump down under the reader's finger.
+const NO_LINES: WaLineInfo[] = [];
+const MULTI_KEY = "maxness.wa-inbox.multi-line";
+let knownMulti: boolean | null = null;
+function expectMultiLine(): boolean {
+  if (knownMulti != null) return knownMulti;
+  try { return localStorage.getItem(MULTI_KEY) === "1"; } catch { return false; }
+}
+
 export default function InboxTab() {
   const [convs, reloadConvs] = useLoad(() => getInbox(token()), [] as Row[], 6_000);
   const [team] = useLoad(() => listTeamNames(token()), [] as string[]);
   const [quick] = useLoad(() => listTemplates("quick_reply", token()), [] as Row[]);
   const [tpls] = useLoad(() => listTemplates("whatsapp", token()), [] as Row[]);
-  const [lines] = useLoad(() => getWaLineNumbers(token()), [] as WaLineInfo[], 60_000);
+  const [loadedLines] = useLoad<WaLineInfo[] | null>(() => getWaLineNumbers(token()).catch(() => NO_LINES), null, 60_000);
+  const lines = loadedLines ?? NO_LINES;
+  const [holdLineRow] = useState(expectMultiLine);
+  useEffect(() => {
+    if (!loadedLines) return;
+    knownMulti = loadedLines.length > 1;
+    try { localStorage.setItem(MULTI_KEY, knownMulti ? "1" : "0"); } catch { /* private mode — only the jump comes back */ }
+  }, [loadedLines]);
   const [lineFilter, setLineFilter] = useState<number | "all">("all");
   const [confirmMsg, setConfirmMsg] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null); // phone: message whose Copy/Delete are shown
@@ -155,6 +174,11 @@ export default function InboxTab() {
 
   return (
     <div className="flex flex-col gap-2 h-full min-h-0">
+      {!loadedLines && holdLineRow && (
+        <div className={`${active ? "hidden md:flex" : "flex"} gap-1.5 pb-0.5 shrink-0`} aria-hidden>
+          {[88, 132, 64, 150].map((w) => <span key={w} className="h-9 rounded-lg border border-white/[0.06] bg-white/[0.03] animate-pulse motion-reduce:animate-none" style={{ width: w }} />)}
+        </div>
+      )}
       {multi && (
         <div className={`${active ? "hidden md:flex" : "flex"} gap-1.5 overflow-x-auto pb-0.5 shrink-0`} role="tablist" aria-label="WhatsApp number">
           {(["all", ...lines.map((l) => l.line)] as const).map((k) => {
