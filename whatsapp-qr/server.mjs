@@ -407,13 +407,22 @@ http.createServer(async (req, res) => {
       } catch (err) { return json(res, 502, { ok: false, error: String(err.message || err) }); }
     }
     if (req.method === "POST" && url.pathname === "/history") { // ask the phone for a chat's older messages (arrive via messaging-history.set)
-      const { to, id, fromMe, ts, count = 100 } = await readJson(req);
+      // `lid: true` asks with the chat's @lid JID instead: phones that keep a chat under its LID ignore a request
+      // made with the phone-number JID.
+      const { to, id, fromMe, ts, count = 100, lid = false } = await readJson(req);
       if (!/^\d{8,15}$/.test(String(to || "")) || !/^[A-Za-z0-9]{6,64}$/.test(String(id || ""))) return json(res, 400, { ok: false, error: "need digits-only 'to' and an anchor message id" });
       if (!IMPORT_HISTORY) return json(res, 403, { ok: false, error: "history import is only enabled on receive-only lines" });
       if (state.conn !== "open") return json(res, 503, { ok: false, error: `WhatsApp not connected (${state.conn})` });
       try {
-        await sock.fetchMessageHistory(Math.min(Math.max(Number(count) || 100, 1), 200), { remoteJid: `${to}@s.whatsapp.net`, id: String(id), fromMe: Boolean(fromMe) }, Number(ts) || Date.now());
-        return json(res, 200, { ok: true });
+        let remoteJid = `${to}@s.whatsapp.net`;
+        if (lid) {
+          const l = await sock.signalRepository?.lidMapping?.getLIDForPN(remoteJid).catch(() => null);
+          if (!l) return json(res, 404, { ok: false, error: "no LID known for this number" });
+          remoteJid = String(l).replace(/:\d+@/, "@");
+        }
+        await sock.fetchMessageHistory(Math.min(Math.max(Number(count) || 100, 1), 200), { remoteJid, id: String(id), fromMe: Boolean(fromMe) }, Number(ts) || Date.now());
+        log.info({ remoteJid, count }, "asked the phone for older history");
+        return json(res, 200, { ok: true, remoteJid });
       } catch (err) { return json(res, 502, { ok: false, error: String(err.message || err) }); }
     }
     if (req.method === "POST" && url.pathname === "/logout") { await sock?.logout().catch(() => {}); return json(res, 200, { ok: true }); }

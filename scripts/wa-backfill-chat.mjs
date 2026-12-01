@@ -2,7 +2,9 @@
 // Pulls a WhatsApp chat's history from the phone into the CRM, as far back as the phone still has it.
 // Runs on the server next to the CRM, for a QR line that imports history (a receive-only / monitoring line):
 //
-//   node --env-file=.env.local scripts/wa-backfill-chat.mjs <phone digits> [line=3]
+//   node --env-file=.env.local scripts/wa-backfill-chat.mjs <phone digits> [line=3] [lid]
+//
+// Pass `lid` when the phone ignores the request (it keeps that chat under its @lid JID).
 //
 // Each round asks the phone (POST <line>/history) for up to 200 messages older than the OLDEST one the CRM has for
 // that chat, waits until they have been imported, and repeats until a round brings nothing older. Never sends
@@ -11,6 +13,7 @@ import pg from "pg";
 
 const phone = String(process.argv[2] || "").replace(/\D/g, "");
 const line = Number(process.argv[3] || 3);
+const useLid = process.argv[4] === "lid";
 if (!/^\d{8,15}$/.test(phone)) { console.error("usage: wa-backfill-chat.mjs <phone digits> [line]"); process.exit(1); }
 const urls = [process.env.WHATSAPP_QR_URL, ...String(process.env.WHATSAPP_QR_BACKUP_URLS || "").split(",")].map((u) => (u || "").trim()).filter(Boolean);
 const lineUrl = urls[line - 1];
@@ -41,7 +44,7 @@ for (let round = 1; idle < 2; round++) {
   const before = await count();
   const res = await fetch(`${lineUrl}/history`, {
     method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
-    body: JSON.stringify({ to: phone, id: anchor.id, fromMe: anchor.direction === "outbound", ts: new Date(anchor.created_at).getTime(), count: 200 }),
+    body: JSON.stringify({ to: phone, id: anchor.id, fromMe: anchor.direction === "outbound", ts: new Date(anchor.created_at).getTime(), count: 200, lid: useLid }),
   }).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
   if (!res.ok) { console.log(`round ${round}: line said ${res.error || "error"}`); break; }
   // wait until the import settles (the line forwards ~100 messages/min)
