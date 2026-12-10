@@ -69,6 +69,11 @@ export default function MonitorTab() {
 
       {data.lines.length > 0 && (
         <Card title={`Blocked clients (${data.blocked.length})`}>
+          {data.blockTotals.filter((t) => t.total > t.withNumber).map((t) => (
+            <p key={t.line} className="text-[11px] text-amber-300/90 mb-2">
+              Line {t.line}: the phone has {t.total} contacts blocked — WhatsApp shows only {t.withNumber} with a number. The others are listed by a hidden id (people never saved and never messaged); they appear here as soon as WhatsApp reveals their number.
+            </p>
+          ))}
           {!data.blocked.length ? <p className="text-xs text-slate-400">No client is blocked on the monitored numbers.</p> : (
             <ul className="divide-y divide-white/[0.05] rounded-lg border border-white/[0.06]">
               {data.blocked.map((b) => (

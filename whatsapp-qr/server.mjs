@@ -519,6 +519,8 @@ const liveCalls = new Map(); // call id → { isVideo, at, acceptedAt }
 
 /** Phone-number JID of a 1:1 chat (resolving @lid), or "" for groups / broadcasts / unresolvable chats. */
 async function chatJid(key) {
+  // Every message that names both the chat's LID and its number teaches the pair (resolves blocked LID-only contacts).
+  if (key?.remoteJid?.endsWith("@lid")) { const pn = [key.remoteJidAlt, key.participantPn].find((j) => j?.endsWith("@s.whatsapp.net")); if (pn) learnLid({ lid: key.remoteJid, phoneNumber: pn }).catch(() => {}); }
   const direct = [key.remoteJidAlt, key.participantPn, key.remoteJid].find((j) => j?.endsWith("@s.whatsapp.net"));
   if (direct) return direct;
   if (key.remoteJid?.endsWith("@lid")) {

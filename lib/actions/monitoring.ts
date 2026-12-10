@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db";
 import { assertCan } from "@/lib/security/requireAction";
 import { todayReports, monitorContext } from "@/lib/monitoring/engine";
 import { getWaLineNumbers } from "@/lib/actions/comms";
-import { currentlyBlocked, type BlockedClient } from "@/lib/monitoring/blocks";
+import { currentlyBlocked, blockTotals, type BlockedClient } from "@/lib/monitoring/blocks";
 
 export interface MonitorLineView {
   line: number; number: string; state: string;
@@ -16,7 +16,7 @@ export interface MonitorLineView {
   events: Record<string, number>;
 }
 export interface MonitorEventView { id: string; kind: string; line: number | null; title: string; body: string; createdAt: string }
-export type MonitorOverview = { allowed: false } | { allowed: true; lines: MonitorLineView[]; events: MonitorEventView[]; blocked: BlockedClient[] };
+export type MonitorOverview = { allowed: false } | { allowed: true; lines: MonitorLineView[]; events: MonitorEventView[]; blocked: BlockedClient[]; blockTotals: { line: number; total: number; withNumber: number }[] };
 
 export async function getMonitorOverview(token?: string): Promise<MonitorOverview> {
   if (!(await assertCan(token, "settings", "admin"))) return { allowed: false };
@@ -31,7 +31,7 @@ export async function getMonitorOverview(token?: string): Promise<MonitorOvervie
       ? await db.sql<{ id: string; contact_name: string | null; contact_phone: string | null }>("select id, contact_name, contact_phone from conversations where id = any($1::uuid[])", [convIds])
       : { rows: [] };
     const label = new Map(convs.map((c) => [c.id, c.contact_name || c.contact_phone || "Customer"]));
-    const blocked = await currentlyBlocked(ctx.lines);
+    const [blocked, totals] = await Promise.all([currentlyBlocked(ctx.lines), blockTotals(ctx.lines)]);
     const { rows: ev } = await db.sql<{ id: string; kind: string; line: number | null; title: string; body: string; created_at: string }>(
       "select id::text, kind, line, title, body, created_at from wa_monitor_events order by created_at desc limit 60");
     return {
@@ -45,10 +45,10 @@ export async function getMonitorOverview(token?: string): Promise<MonitorOvervie
         events: d.events,
       })),
       events: ev.map((e) => ({ id: e.id, kind: e.kind, line: e.line, title: e.title, body: e.body, createdAt: new Date(e.created_at).toISOString() })),
-      blocked,
+      blocked, blockTotals: totals,
     };
   } catch (err) {
     console.error("[monitor] overview failed:", err);
-    return { allowed: true, lines: [], events: [], blocked: [] };
+    return { allowed: true, lines: [], events: [], blocked: [], blockTotals: [] };
   }
 }

@@ -76,11 +76,15 @@ export async function onBlocklist(line: number, mode: "set" | "add" | "remove", 
     for (const n of nums) if (!openSet.has(n) && (await blocked(line, n, now, first))) out.blocked++;
     const complete = total == null || nums.length >= total;
     if (complete) for (const n of openSet) if (!now_.has(n) && (await unblocked(line, n, now))) out.unblocked++;
+    if (total != null) { // remember how many the phone has blocked, incl. those WhatsApp lists without a number
+      await getDb().sql("update wa_monitor_events set data = data || jsonb_build_object('total', $2::int, 'withNumber', $3::int, 'at', now()) where kind = 'blocklist_synced' and ref = $1", [String(line), total, nums.length]);
+    }
     if (first) {
       await recordMonitorEvent({
         kind: "blocklist_synced", ref: String(line), line,
         title: `🚫 WhatsApp line ${line}: ${nums.length} contact${nums.length === 1 ? " was" : "s were"} already blocked when monitoring started`,
         body: nums.length ? "Listed in WhatsApp ▸ Monitor ▸ Blocked clients. New blocks and unblocks raise an alert from now on." : "",
+        data: total != null ? { total, withNumber: nums.length } : {},
       });
     }
     return out;
@@ -91,6 +95,14 @@ export async function onBlocklist(line: number, mode: "set" | "add" | "remove", 
 }
 
 export interface BlockedClient { line: number; phone: string; name: string | null; since: string; initial: boolean }
+
+/** Per line: how many contacts the phone has blocked in total (some WhatsApp lists only by LID, without a number). */
+export async function blockTotals(lines: number[]): Promise<{ line: number; total: number; withNumber: number }[]> {
+  if (!dbConfigured() || !lines.length) return [];
+  const { rows } = await getDb().sql<{ ref: string; total: number | null; with_number: number | null }>(
+    "select ref, (data->>'total')::int total, (data->>'withNumber')::int with_number from wa_monitor_events where kind = 'blocklist_synced' and ref = any($1)", [lines.map(String)]);
+  return rows.filter((r) => r.total != null).map((r) => ({ line: Number(r.ref), total: Number(r.total), withNumber: Number(r.with_number ?? 0) }));
+}
 export async function currentlyBlocked(lines: number[]): Promise<BlockedClient[]> {
   if (!dbConfigured() || !lines.length) return [];
   const { rows } = await getDb().sql<{ line: number; phone: string; blocked_at: string; initial: boolean; contact_name: string | null }>(
