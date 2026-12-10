@@ -8,6 +8,7 @@
 //   POST /delete {to, id}    → delete one of our own sent messages for everyone (Bearer)
 //   POST /history {to,id,fromMe,ts} → ask the phone for older messages of a chat (receive-only lines) (Bearer)
 //   POST /logout             → unlink the number (Bearer)
+//   receive-only lines: keeps Last seen / Online visible (privacy guard below) and alerts the CRM when they're hidden
 //   inbound messages         → POST <CRM_URL>/api/whatsapp/qr/inbound (Bearer)
 //
 // ⚠ Unofficial: WhatsApp can ban numbers that send bulk/unsolicited messages. The pacing and
@@ -95,6 +96,48 @@ function onConnectionState(st, reason = "") {
   const fire = () => { alerted = true; forwardState(st, reason); };
   if (st === "logged_out") fire(); else closedTimer = setTimeout(fire, 90_000);
 }
+// ── Privacy guard (receive-only / monitoring lines) ──────────────────────────
+// A company sales number must keep "Last seen" and "Online" visible to the company. Every PRIVACY_CHECK_S this
+// linked device reads the account's privacy settings; if someone set Last seen to "Nobody" (or "My contacts
+// except…") on the phone, it sets it back to WHATSAPP_QR_PRIVACY_LAST_SEEN and alerts the CRM (bell + team alert
+// contacts). Online is "Everyone" or "Same as last seen" — both show online wherever last seen is visible.
+// Only privacy settings are changed: no message is ever sent. WHATSAPP_QR_PRIVACY_GUARD=off disables it.
+const PRIVACY_GUARD = RECEIVE_ONLY && !/^(0|false|no|off)$/i.test(String(process.env.WHATSAPP_QR_PRIVACY_GUARD || ""));
+const PRIVACY_LAST_SEEN = process.env.WHATSAPP_QR_PRIVACY_LAST_SEEN === "all" ? "all" : "contacts";
+const LAST_SEEN_OK = new Set(PRIVACY_LAST_SEEN === "all" ? ["all"] : ["all", "contacts"]);
+const ONLINE_OK = new Set(["all", "match_last_seen"]);
+const PRIVACY_CHECK_MS = Math.max(60, Number(process.env.WHATSAPP_QR_PRIVACY_CHECK_S || 300)) * 1000;
+const privacy = { last: null, online: null, checkedAt: null, lastFixAt: null, error: null };
+let privacyBusy = false;
+async function checkPrivacy() {
+  if (!PRIVACY_GUARD || state.conn !== "open" || !sock || privacyBusy) return;
+  privacyBusy = true;
+  try {
+    let p = await sock.fetchPrivacySettings(true);
+    const changes = [];
+    if (p?.last && !LAST_SEEN_OK.has(p.last)) { await sock.updateLastSeenPrivacy(PRIVACY_LAST_SEEN); changes.push({ setting: "last", from: p.last, to: PRIVACY_LAST_SEEN }); }
+    if (p?.online && !ONLINE_OK.has(p.online)) { await sock.updateOnlinePrivacy("match_last_seen"); changes.push({ setting: "online", from: p.online, to: "match_last_seen" }); }
+    if (changes.length) {
+      p = await sock.fetchPrivacySettings(true); // read back: did WhatsApp accept the change?
+      for (const c of changes) c.restored = p?.[c.setting] === c.to;
+      privacy.lastFixAt = Date.now();
+      log.warn({ changes }, "privacy changed on the phone — restored");
+      forwardEvent({ type: "privacy", changes });
+    }
+    Object.assign(privacy, { last: p?.last ?? null, online: p?.online ?? null, checkedAt: Date.now(), error: null });
+  } catch (err) {
+    privacy.error = String(err?.message || err);
+    log.warn({ err: privacy.error }, "privacy check failed");
+  } finally { privacyBusy = false; }
+}
+if (PRIVACY_GUARD) setInterval(() => { checkPrivacy(); }, PRIVACY_CHECK_MS).unref();
+async function forwardEvent(payload) {
+  if (!CRM_URL) return;
+  try {
+    await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, { method: "POST", headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, line: LINE }) });
+  } catch (err) { log.error({ err: String(err) }, `forwarding ${payload.type} failed`); }
+}
+
 const MAX_MEDIA = 16 * 1024 * 1024; // keep in step with lib/whatsapp/media.ts MAX_MEDIA_BYTES
 let fullSyncRefused = false;
 
@@ -160,6 +203,7 @@ async function start() {
       if (!meta.firstLinkedAt) { meta.firstLinkedAt = Date.now(); saveMeta(meta); }
       if (!meta.browser && browser[1] !== "Desktop") { meta.browser = browser; saveMeta(meta); }
       onConnectionState("open");
+      if (PRIVACY_GUARD) setTimeout(() => { checkPrivacy(); }, 15_000); // once right after (re)connecting, then every PRIVACY_CHECK_MS
     }
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode;
@@ -413,7 +457,7 @@ http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/status") {
       const w = warmupCap();
-      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null, receiveOnly: RECEIVE_ONLY });
+      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null, receiveOnly: RECEIVE_ONLY, ...(PRIVACY_GUARD ? { privacy } : {}) });
     }
 
     if (RECEIVE_ONLY && req.method === "POST" && (url.pathname === "/send" || url.pathname === "/delete")) return json(res, 403, { ok: false, error: RECEIVE_ONLY_ERROR });
