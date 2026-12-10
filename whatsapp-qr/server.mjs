@@ -20,6 +20,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node
 import { timingSafeEqual } from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
+import { createOutbox } from "./outbox.mjs";
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion, downloadMediaMessage, normalizeMessageContent, extractMessageContent } from "@whiskeysockets/baileys";
 
 const PORT = Number(process.env.WHATSAPP_QR_PORT || 4002);
@@ -68,16 +69,29 @@ const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.
 const authed = (req, url) => same(req.headers.authorization || "", `Bearer ${SECRET}`) || same(url.searchParams.get("key") || "", SECRET);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Durable outbox (outbox.mjs): an event the CRM can't take right now is saved to disk and re-sent every 30 s until
+// it is accepted — no message is lost while the CRM is down. Kept next to (not inside) the auth dir, because a
+// logout wipes the auth dir.
+const SPOOL_DIR = process.env.WHATSAPP_QR_SPOOL_DIR || `${AUTH_DIR.replace(/\/+$/, "")}-spool`;
+const outbox = createOutbox({
+  dir: SPOOL_DIR, log,
+  post: async (payload) => {
+    if (!CRM_URL) return 0;
+    try {
+      const res = await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, {
+        method: "POST", headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" },
+        body: JSON.stringify(payload), signal: AbortSignal.timeout(60_000),
+      });
+      return res.status;
+    } catch { return 0; }
+  },
+});
+setInterval(() => { outbox.flush(); }, 30_000).unref();
+setTimeout(() => { outbox.flush(); }, 5_000).unref(); // anything left from before a restart
+const deliver = (payload) => outbox.deliver(payload);
+
 async function forwardInbound(from, body, id, media, fromMe = false, extra = {}) {
-  if (!CRM_URL) return log.warn("CRM_URL not set — inbound message not forwarded");
-  try {
-    const res = await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, body, id, media, line: LINE, ...(fromMe ? { fromMe: true } : {}), ...extra }),
-    });
-    if (!res.ok) log.error({ status: res.status }, "CRM rejected inbound message");
-  } catch (err) { log.error({ err: String(err) }, "forwarding inbound failed"); }
+  await deliver({ from, body, id, media, line: LINE, ...(fromMe ? { fromMe: true } : {}), ...extra });
 }
 
 // Delivery / read receipts for messages WE sent → CRM (so broadcast reports show delivered / read in QR mode too).
@@ -136,12 +150,7 @@ async function checkPrivacy() {
   } finally { privacyBusy = false; }
 }
 if (PRIVACY_GUARD) setInterval(() => { checkPrivacy(); }, PRIVACY_CHECK_MS).unref();
-async function forwardEvent(payload) {
-  if (!CRM_URL) return;
-  try {
-    await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, { method: "POST", headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, line: LINE }) });
-  } catch (err) { log.error({ err: String(err) }, `forwarding ${payload.type} failed`); }
-}
+async function forwardEvent(payload) { await deliver({ ...payload, line: LINE }); }
 
 // ── Presence watch: "online" / "last seen" of other numbers, like the WhatsApp app shows it ─────────────────────
 // WHATSAPP_QR_WATCH_PRESENCE = digits, comma-separated (e.g. the receive-only sales number). This line subscribes to

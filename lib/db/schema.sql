@@ -1473,3 +1473,30 @@ alter table conversations add column if not exists wa_line int check (wa_line be
 create index if not exists conversations_wa_line_idx on conversations (wa_line) where wa_line is not null;
 -- Which WhatsApp line sent an outbound message (needed to "delete for everyone" from the same number).
 alter table messages add column if not exists wa_line int check (wa_line between 1 and 20);
+
+-- ── Deleted-records archive (2026-12-10) ─────────────────────────────────────────
+-- Nothing in the WhatsApp inbox is ever lost for good: every row deleted from these tables — by the CRM, a script,
+-- a cascade (deleting a conversation deletes its messages) or by hand — is first copied here as JSON.
+-- Restore with: node --env-file=.env.local scripts/restore-deleted.mjs  (list / restore / restore-conversation).
+-- Rows are kept until someone removes them on purpose. On the Mac logical replica the trigger does not fire for
+-- replicated changes (replica role), so deletes are archived once, on the primary, and replicated from there.
+create table if not exists deleted_records (
+  id          bigserial primary key,
+  table_name  text not null,
+  record_id   text not null,
+  data        jsonb not null,
+  deleted_at  timestamptz not null default now(),
+  deleted_by  text not null default current_user
+);
+create index if not exists deleted_records_lookup_idx on deleted_records (table_name, record_id);
+create index if not exists deleted_records_time_idx on deleted_records (deleted_at desc);
+
+create or replace function archive_deleted_row() returns trigger language plpgsql as $$
+begin
+  insert into deleted_records (table_name, record_id, data) values (TG_TABLE_NAME, coalesce(to_jsonb(OLD)->>'id', ''), to_jsonb(OLD));
+  return OLD;
+end $$;
+
+create or replace trigger conversations_archive_delete before delete on conversations for each row execute procedure archive_deleted_row();
+create or replace trigger messages_archive_delete before delete on messages for each row execute procedure archive_deleted_row();
+create or replace trigger wa_media_archive_delete before delete on wa_media for each row execute procedure archive_deleted_row();
