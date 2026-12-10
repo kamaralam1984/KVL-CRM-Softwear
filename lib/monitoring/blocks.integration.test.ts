@@ -62,6 +62,11 @@ d("blocked clients + contact names (Postgres)", () => {
     expect(list.map((x) => x.phone).sort()).toEqual([b, c].sort());
   });
 
+  it("an incomplete list (blocked contacts without a known number) never closes a block", async () => {
+    expect(await blocks.onBlocklist(19, "set", [c], new Date(), 5)).toEqual({ blocked: 0, unblocked: 0 }); // b missing, but list incomplete
+    expect((await blocks.currentlyBlocked([19])).map((x) => x.phone).sort()).toEqual([b, c].sort());
+  });
+
   it("fills names: saved name beats profile name, never over a name a person typed", async () => {
     await names.upsertContactNames(19, [{ phone: a, profileName: "Rahul 🙏" }, { phone: b, savedName: "Sunil Plot Jaipur", profileName: "Sunil" }, { phone: c, savedName: "Should Not Win" }]);
     expect(await names.applyContactNames([a, b, c])).toBe(2);

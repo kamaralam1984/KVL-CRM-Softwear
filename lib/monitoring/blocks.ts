@@ -56,8 +56,12 @@ async function unblocked(line: number, phone: string, now: Date): Promise<boolea
   return true;
 }
 
-/** mode "add" / "remove" = live change; "set" = the line's complete current block list. */
-export async function onBlocklist(line: number, mode: "set" | "add" | "remove", numbers: string[], now = new Date()): Promise<{ blocked: number; unblocked: number }> {
+/**
+ * mode "add" / "remove" = live change; "set" = the line's current block list. `total` = how many contacts the phone
+ * has blocked: when some of them have no known number yet (WhatsApp lists them only by LID) the list is incomplete,
+ * so it may add blocks but never closes one (a missing number must not look like an unblock).
+ */
+export async function onBlocklist(line: number, mode: "set" | "add" | "remove", numbers: string[], now = new Date(), total?: number): Promise<{ blocked: number; unblocked: number }> {
   const out = { blocked: 0, unblocked: 0 };
   try {
     if (!dbConfigured()) return out;
@@ -70,7 +74,8 @@ export async function onBlocklist(line: number, mode: "set" | "add" | "remove", 
     const { rows: open } = await getDb().sql<{ phone: string }>("select phone from wa_blocks where line = $1 and unblocked_at is null", [line]);
     const openSet = new Set(open.map((r) => r.phone)), now_ = new Set(nums);
     for (const n of nums) if (!openSet.has(n) && (await blocked(line, n, now, first))) out.blocked++;
-    for (const n of openSet) if (!now_.has(n) && (await unblocked(line, n, now))) out.unblocked++;
+    const complete = total == null || nums.length >= total;
+    if (complete) for (const n of openSet) if (!now_.has(n) && (await unblocked(line, n, now))) out.unblocked++;
     if (first) {
       await recordMonitorEvent({
         kind: "blocklist_synced", ref: String(line), line,

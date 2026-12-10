@@ -433,17 +433,30 @@ function reportDeleteOrEdit(m) {
 const CONTACT_SYNC = !/^(0|false|no|off)$/i.test(String(process.env.WHATSAPP_QR_CONTACT_SYNC || ""));
 const pendingContacts = new Map(); // digits → { phone, name?, notify? }
 let contactsTimer = null;
+const lidToPn = new Map(); // "…@lid" → digits, learnt from contact events (WhatsApp lists many contacts only by LID)
+const bareJid = (j) => String(j).replace(/:\d+@/, "@");
 async function contactPhone(c) {
   for (const j of [c.phoneNumber, c.id, c.jid]) if (typeof j === "string" && j.endsWith("@s.whatsapp.net")) return j.split("@")[0].split(":")[0];
   for (const j of [c.id, c.lid]) {
     if (typeof j === "string" && j.endsWith("@lid")) {
+      const known = lidToPn.get(bareJid(j));
+      if (known) return known;
       try { const pn = await sock?.signalRepository?.lidMapping?.getPNForLID(j); if (pn) return String(pn).split("@")[0].split(":")[0]; } catch {}
     }
   }
   return "";
 }
+/** A contact event that names both its LID and its phone number teaches us (and Baileys' mapping store) the pair. */
+async function learnLid(c) {
+  const lid = [c.lid, c.id].find((j) => typeof j === "string" && j.endsWith("@lid"));
+  const pnJid = [c.phoneNumber, c.id, c.jid].find((j) => typeof j === "string" && j.endsWith("@s.whatsapp.net"));
+  if (!lid || !pnJid || lidToPn.has(bareJid(lid))) return;
+  lidToPn.set(bareJid(lid), pnJid.split("@")[0].split(":")[0]);
+  try { await sock?.signalRepository?.lidMapping?.storeLIDPNMappings?.([{ lid: bareJid(lid), pn: bareJid(pnJid) }]); } catch {}
+}
 async function queueContacts(list) {
   for (const c of list || []) {
+    if (c) await learnLid(c);
     const name = typeof c?.name === "string" ? c.name.trim() : "", notify = typeof (c?.notify ?? c?.verifiedName) === "string" ? String(c.notify ?? c.verifiedName).trim() : "";
     if (!name && !notify) continue;
     const phone = await contactPhone(c);
@@ -459,12 +472,23 @@ async function flushContacts() {
   pendingContacts.clear();
   for (let i = 0; i < items.length; i += 500) await forwardEvent({ type: "contacts", items: items.slice(i, i + 500) });
   if (items.length) log.info({ contacts: items.length }, "contact names sent to the CRM");
+  // New LID ↔ number pairs may resolve blocked contacts that had no number before.
+  if (MONITORED && items.length) { clearTimeout(blockResendTimer); blockResendTimer = setTimeout(() => { sendBlocklist(); }, 15_000); }
 }
+let blockResendTimer = null;
 async function syncContactsDaily() {
   if (!CONTACT_SYNC || state.conn !== "open" || !sock?.resyncAppState) return;
-  if (meta.contactsSyncedAt && Date.now() - meta.contactsSyncedAt < 86_400_000) return;
+  if (meta.contactsFullSyncAt && meta.contactsSyncedAt && Date.now() - meta.contactsSyncedAt < 86_400_000) return;
   try {
-    await sock.resyncAppState(["critical_unblock_low"], true); // contacts live in this app-state collection
+    // Contacts live in the critical_unblock_low app-state collection. The FIRST time, read it from scratch (drop the
+    // stored version, exactly what a fresh link does): names saved before this feature were only in the snapshot
+    // downloaded at link time, when nothing listened for them. Later days only fetch changes.
+    if (!meta.contactsFullSyncAt && sock.authState?.keys) {
+      await sock.authState.keys.set({ "app-state-sync-version": { critical_unblock_low: null } });
+      log.info("contact list: full re-read from scratch (first time)");
+    }
+    await sock.resyncAppState(["critical_unblock_low"], true);
+    if (!meta.contactsFullSyncAt) { meta.contactsFullSyncAt = Date.now(); saveMeta(meta); }
     meta.contactsSyncedAt = Date.now(); saveMeta(meta);
     log.info("contact list re-read from WhatsApp");
   } catch (err) { log.warn({ err: String(err) }, "contact list re-read failed — will retry tomorrow"); meta.contactsSyncedAt = Date.now(); saveMeta(meta); }
@@ -475,12 +499,17 @@ async function syncContactsDaily() {
 // block made while the CRM or this service was down is still reported. Numbers only — WhatsApp gives no reason.
 async function blockNumbers(jids) {
   const out = [];
-  for (const j of jids || []) { const n = await contactPhone({ id: String(j) }); if (n) out.push(n); else log.warn("blocked contact without a resolvable number — skipped"); }
+  for (const j of jids || []) { const n = await contactPhone({ id: String(j) }); if (n) out.push(n); }
   return out;
 }
 async function sendBlocklist() {
   if (!MONITORED || state.conn !== "open" || !sock?.fetchBlocklist) return;
-  try { await forwardEvent({ type: "blocklist", mode: "set", numbers: await blockNumbers(await sock.fetchBlocklist()) }); }
+  try {
+    const jids = await sock.fetchBlocklist();
+    const numbers = await blockNumbers(jids);
+    if (numbers.length < jids.length) log.warn({ blocked: jids.length, withNumber: numbers.length }, "some blocked contacts have no known number yet");
+    await forwardEvent({ type: "blocklist", mode: "set", numbers, total: jids.length });
+  }
   catch (err) { log.warn({ err: String(err) }, "block list fetch failed"); }
 }
 if (MONITORED) setInterval(() => { sendBlocklist(); }, 30 * 60_000).unref();

@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
     if (got.length !== want.length || !timingSafeEqual(got, want)) {
       return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     }
-    const j = (await req.json()) as { changes?: PrivacyChange[]; items?: { phone?: string; name?: string; notify?: string }[]; mode?: string; numbers?: string[]; pushName?: string; monitored?: boolean; event?: string; chat?: string; text?: string; fromMe?: boolean; history?: boolean; ts?: number; line?: string; type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
+    const j = (await req.json()) as { changes?: PrivacyChange[]; items?: { phone?: string; name?: string; notify?: string }[]; mode?: string; numbers?: string[]; total?: number; pushName?: string; monitored?: boolean; event?: string; chat?: string; text?: string; fromMe?: boolean; history?: boolean; ts?: number; line?: string; type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
     if (j.type === "state") { // QR service connection health → in-app alert (bell) + team contacts
       const st = String(j.state ?? "");
       const line = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
       const line = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
       const mode = j.mode === "set" || j.mode === "add" || j.mode === "remove" ? j.mode : null;
       if (!mode || !Array.isArray(j.numbers) || j.numbers.length > 5000) return NextResponse.json({ ok: false, error: "bad_request" }, { status: 400 });
-      await onBlocklist(line, mode, j.numbers.map(String));
+      await onBlocklist(line, mode, j.numbers.map(String), new Date(), Number.isInteger(j.total) ? Number(j.total) : undefined);
       return NextResponse.json({ ok: true });
     }
     if (j.type === "status") { // delivery / read receipt for a message we sent (QR service forwards Baileys receipts)
