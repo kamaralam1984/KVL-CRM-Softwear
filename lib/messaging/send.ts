@@ -27,6 +27,8 @@ export interface SendOpts {
   bypassSuppression?: boolean;
   /** WhatsApp QR line to send from (1 = main). Default: the line this contact last wrote to. */
   waLine?: number;
+  /** A person typed this in the CRM — the only kind of send a manual-only WhatsApp line accepts. */
+  manual?: boolean;
 }
 const OPTED_OUT: SendResult = { ok: false, mock: false, suppressed: true, detail: "Contact has opted out (DNC list)" };
 
@@ -103,7 +105,7 @@ export async function sendWhatsApp(to: string, body: string, opts: SendOpts = {}
   const env = await waEnv(); // CRM-saved WhatsApp settings override .env
   const provider = whatsappProvider(env);
   if (provider === "cloud") return sendWhatsAppCloud(to, body, env);
-  if (provider === "qr") return sendWhatsAppQr(to, body, env, opts.waLine ?? (await contactWaLine(to)));
+  if (provider === "qr") return sendWhatsAppQr(to, body, env, opts.waLine ?? (await contactWaLine(to)), opts.manual);
   const from = env.TWILIO_WHATSAPP_FROM; // e.g. "whatsapp:+14155238886"
   const target = to.startsWith("whatsapp:") ? to : `whatsapp:${to}`;
   return twilioSend({ from, to: target, body, mockPrefix: "whatsapp" });
@@ -115,7 +117,7 @@ export async function sendWhatsAppMedia(to: string, mediaUrl: string, caption = 
   const env = await waEnv();
   const provider = whatsappProvider(env);
   if (provider === "cloud") return sendWhatsAppCloudMedia(to, mediaUrl, caption, env);
-  if (provider === "qr") return sendWhatsAppQrMedia(to, mediaUrl, caption, env, opts.waLine ?? (await contactWaLine(to)));
+  if (provider === "qr") return sendWhatsAppQrMedia(to, mediaUrl, caption, env, opts.waLine ?? (await contactWaLine(to)), opts.manual);
   const from = env.TWILIO_WHATSAPP_FROM;
   const target = to.startsWith("whatsapp:") ? to : `whatsapp:${to}`;
   return twilioSend({ from, to: target, body: caption, mockPrefix: "whatsapp", mediaUrl });
@@ -126,7 +128,7 @@ export async function sendWhatsAppTemplate(to: string, tpl: { metaName: string; 
   if (!opts.bypassSuppression && (await isSuppressed({ phone: to }, "whatsapp"))) return OPTED_OUT;
   const env = await waEnv();
   if (whatsappProvider(env) === "cloud" && tpl.metaName) return sendWhatsAppCloudTemplate(to, tpl.metaName, tpl.language ?? "en", tpl.params, env);
-  return sendWhatsApp(to, tpl.fallbackBody, { bypassSuppression: true });
+  return sendWhatsApp(to, tpl.fallbackBody, { bypassSuppression: true, waLine: opts.waLine, manual: opts.manual });
 }
 
 export async function sendSms(to: string, body: string, templateKey?: string, opts: SendOpts = {}): Promise<SendResult> {

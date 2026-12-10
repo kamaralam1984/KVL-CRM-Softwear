@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { qrLines, isLineUnavailable, sendWhatsAppQr, orderedLines, outboundNumbers, receiveOnlyNumbers, blockedLines } from "./whatsappProviders";
+import { qrLines, isLineUnavailable, sendWhatsAppQr, orderedLines, outboundNumbers, receiveOnlyNumbers, blockedLines, manualOnlyNumbers, manualOnlyLines, sendBlockedLines } from "./whatsappProviders";
 
 const env = (extra: Record<string, string> = {}) => ({ WHATSAPP_QR_URL: "http://main:4002/", WHATSAPP_QR_SECRET: "s".repeat(20), ...extra }) as unknown as NodeJS.ProcessEnv;
 
@@ -102,5 +102,52 @@ describe("receive-only numbers", () => {
     const r = await sendWhatsAppQr("9812345678", "hi", env({ WHATSAPP_QR_URL: "http://solo:4004" }));
     expect(r.ok).toBe(false);
     expect(sends).toEqual([]);
+  });
+});
+
+describe("manual-only numbers (send only what a person types in the CRM)", () => {
+  // Two lines: 1 = outbound 9942000413, 2 = manual-only 7488937465 (each test uses its own hosts — the status cache is per line set).
+  const twoLines = (a: string, b: string, extra: Record<string, string> = {}) => env({ WHATSAPP_QR_URL: `http://${a}:4002`, WHATSAPP_QR_BACKUP_URLS: `http://${b}:4004`, ...extra });
+  const stub = (a: string, sends: { url: string; body: Record<string, unknown> }[], manualFlag = false) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/status")) return new Response(JSON.stringify(url.startsWith(`http://${a}`) ? { me: "919942000413:4@s.whatsapp.net" } : { me: "917488937465:2@s.whatsapp.net", ...(manualFlag ? { manualOnly: true } : {}) }));
+      sends.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
+      return new Response(JSON.stringify({ ok: true, id: "M" }));
+    }));
+
+  it("parses the env and finds the lines by number or by the QR service's own flag", () => {
+    expect(manualOnlyNumbers({ WHATSAPP_QR_MANUAL_ONLY_NUMBERS: "7488937465" } as unknown as NodeJS.ProcessEnv)).toEqual(["917488937465"]);
+    const info = { map: new Map([[1, "919942000413"], [3, "917488937465"]]), receiveOnly: new Set<number>(), manualOnly: new Set([2]) };
+    expect(manualOnlyLines(info, ["917488937465"]).sort()).toEqual([2, 3]);
+  });
+  it("blocks a manual-only line for everything except a manual reply on that very line", () => {
+    expect(sendBlockedLines([], [3], false, 3)).toEqual([3]);   // automatic follow-up to a line-3 contact
+    expect(sendBlockedLines([], [3], true, undefined)).toEqual([3]); // manual, but not that chat's line
+    expect(sendBlockedLines([], [3], true, 1)).toEqual([3]);
+    expect(sendBlockedLines([2], [3], true, 3)).toEqual([2]);  // manual reply in a line-3 chat
+  });
+  it("a manual CRM reply in a chat on the manual-only line goes out from that line, marked manual", async () => {
+    const sends: { url: string; body: Record<string, unknown> }[] = [];
+    stub("mo1", sends);
+    const r = await sendWhatsAppQr("9812345678", "hi", twoLines("mo1", "mo2", { WHATSAPP_QR_MANUAL_ONLY_NUMBERS: "7488937465" }), 2, true);
+    expect(r).toMatchObject({ ok: true, waLine: 2 });
+    expect(sends).toEqual([{ url: "http://mo2:4004/send", body: { to: "9812345678", body: "hi", manual: true } }]);
+  });
+  it("anything automatic to that contact goes out from the other line, never the manual-only one", async () => {
+    const sends: { url: string; body: Record<string, unknown> }[] = [];
+    stub("ma1", sends, true); // flagged by the QR service itself, no env list
+    const r = await sendWhatsAppQr("9812345678", "auto follow-up", twoLines("ma1", "ma2"), 2);
+    expect(r).toMatchObject({ ok: true, waLine: 1 });
+    expect(sends.map((s) => s.url)).toEqual(["http://ma1:4002/send"]);
+    expect(sends[0].body.manual).toBeUndefined();
+  });
+  it("new outreach never picks the manual-only line, even when sent manually", async () => {
+    const sends: { url: string; body: Record<string, unknown> }[] = [];
+    stub("mn1", sends);
+    for (let i = 0; i < 3; i++) await sendWhatsAppQr("9812345678", "hello", twoLines("mn1", "mn2", { WHATSAPP_QR_MANUAL_ONLY_NUMBERS: "7488937465" }), undefined, i === 0);
+    expect(sends.map((s) => s.url)).toEqual(["http://mn1:4002/send", "http://mn1:4002/send", "http://mn1:4002/send"]);
+  });
+  it("treats the QR service's manual-only refusal as 'try the next line'", () => {
+    expect(isLineUnavailable(403, "manual-only line — only replies typed in the CRM are sent from this number")).toBe(true);
   });
 });

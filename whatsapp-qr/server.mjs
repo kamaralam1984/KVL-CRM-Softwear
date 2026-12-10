@@ -8,7 +8,7 @@
 //   POST /delete {to, id}    → delete one of our own sent messages for everyone (Bearer)
 //   POST /history {to,id,fromMe,ts} → ask the phone for older messages of a chat (receive-only lines) (Bearer)
 //   POST /logout             → unlink the number (Bearer)
-//   receive-only lines: keeps Last seen / Online visible (privacy guard below) and alerts the CRM when they're hidden
+//   receive-only / manual-only lines: keeps Last seen / Online visible (privacy guard below) and alerts the CRM when they're hidden
 //   inbound messages         → POST <CRM_URL>/api/whatsapp/qr/inbound (Bearer)
 //
 // ⚠ Unofficial: WhatsApp can ban numbers that send bulk/unsolicited messages. The pacing and
@@ -33,6 +33,11 @@ const LINE = String(process.env.WHATSAPP_QR_LINE || "1");
 // Receive-only: this number's chats are mirrored into the CRM, but the CRM can never send (or delete-for-everyone) from it.
 const RECEIVE_ONLY = /^(1|true|yes|on)$/i.test(String(process.env.WHATSAPP_QR_RECEIVE_ONLY || ""));
 const RECEIVE_ONLY_ERROR = "receive-only line — the CRM never sends from this number";
+// Manual-only: a monitored number (history import, privacy guard, like receive-only) that DOES send — but only
+// messages a person typed in the CRM (the CRM marks those `manual: true`). Anything automatic is refused.
+const MANUAL_ONLY = !RECEIVE_ONLY && /^(1|true|yes|on)$/i.test(String(process.env.WHATSAPP_QR_MANUAL_ONLY || ""));
+const MANUAL_ONLY_ERROR = "manual-only line — only replies typed in the CRM are sent from this number";
+const MONITORED = RECEIVE_ONLY || MANUAL_ONLY;
 const MIN_GAP_MS = Number(process.env.WHATSAPP_QR_MIN_GAP_MS || 4000);
 const MAX_GAP_MS = Number(process.env.WHATSAPP_QR_MAX_GAP_MS || 9000);
 
@@ -102,7 +107,7 @@ function onConnectionState(st, reason = "") {
 // except…") on the phone, it sets it back to WHATSAPP_QR_PRIVACY_LAST_SEEN and alerts the CRM (bell + team alert
 // contacts). Online is "Everyone" or "Same as last seen" — both show online wherever last seen is visible.
 // Only privacy settings are changed: no message is ever sent. WHATSAPP_QR_PRIVACY_GUARD=off disables it.
-const PRIVACY_GUARD = RECEIVE_ONLY && !/^(0|false|no|off)$/i.test(String(process.env.WHATSAPP_QR_PRIVACY_GUARD || ""));
+const PRIVACY_GUARD = MONITORED && !/^(0|false|no|off)$/i.test(String(process.env.WHATSAPP_QR_PRIVACY_GUARD || ""));
 const PRIVACY_LAST_SEEN = process.env.WHATSAPP_QR_PRIVACY_LAST_SEEN === "all" ? "all" : "contacts";
 const LAST_SEEN_OK = new Set(PRIVACY_LAST_SEEN === "all" ? ["all"] : ["all", "contacts"]);
 const ONLINE_OK = new Set(["all", "match_last_seen"]);
@@ -137,6 +142,46 @@ async function forwardEvent(payload) {
     await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, { method: "POST", headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, line: LINE }) });
   } catch (err) { log.error({ err: String(err) }, `forwarding ${payload.type} failed`); }
 }
+
+// ── Presence watch: "online" / "last seen" of other numbers, like the WhatsApp app shows it ─────────────────────
+// WHATSAPP_QR_WATCH_PRESENCE = digits, comma-separated (e.g. the receive-only sales number). This line subscribes to
+// their presence (what WhatsApp does when you open a chat — nothing is sent to them) and exposes it on /status, so
+// the CRM can show "online" / "typing…" / "last seen …". Visible only while their Last seen & Online privacy allows
+// this number to see it (the privacy guard on the watched line keeps it on).
+// WhatsApp mostly delivers presence to clients that are themselves online, so by default this line goes "online"
+// for a few seconds every PRESENCE_PULSE_S to refresh, then offline again (the phone keeps its notifications).
+// WHATSAPP_QR_PRESENCE_MODE=passive only subscribes (never shows this line online).
+const WATCH = String(process.env.WHATSAPP_QR_WATCH_PRESENCE || "").split(",").map((n) => n.replace(/\D/g, "")).filter((n) => /^\d{8,15}$/.test(n));
+const PRESENCE_PULSE = process.env.WHATSAPP_QR_PRESENCE_MODE !== "passive";
+const PRESENCE_PULSE_MS = Math.max(30, Number(process.env.WHATSAPP_QR_PRESENCE_PULSE_S || 60)) * 1000;
+const watched = Object.fromEntries(WATCH.map((n) => [n, { presence: "unknown", lastSeen: null, at: null }]));
+const watchJids = new Map(); // subscribed jid (@s.whatsapp.net and its @lid) → digits
+async function refreshPresence() {
+  if (!WATCH.length || state.conn !== "open" || !sock) return;
+  try {
+    if (PRESENCE_PULSE) await sock.sendPresenceUpdate("available");
+    for (const n of WATCH) {
+      const pn = `${n}@s.whatsapp.net`;
+      watchJids.set(pn, n);
+      const lid = await sock.signalRepository?.lidMapping?.getLIDForPN(pn).catch(() => null);
+      if (lid) watchJids.set(String(lid).replace(/:\d+@/, "@"), n);
+      await sock.presenceSubscribe(pn);
+    }
+    if (PRESENCE_PULSE) { await sleep(4000); await sock.sendPresenceUpdate("unavailable"); }
+  } catch (err) { log.warn({ err: String(err) }, "presence refresh failed"); }
+}
+function onPresence({ id, presences }) {
+  for (const [jid, p] of Object.entries(presences || {})) {
+    const n = watchJids.get(String(jid).replace(/:\d+@/, "@")) ?? watchJids.get(String(id).replace(/:\d+@/, "@"));
+    if (!n || !watched[n]) continue;
+    const kind = p?.lastKnownPresence;
+    const w = watched[n];
+    w.presence = kind === "available" ? "online" : kind === "composing" ? "typing" : kind === "recording" ? "recording" : kind === "unavailable" ? "offline" : w.presence;
+    if (p?.lastSeen) w.lastSeen = Number(p.lastSeen) * 1000;
+    w.at = Date.now();
+  }
+}
+if (WATCH.length) setInterval(() => { refreshPresence(); }, PRESENCE_PULSE_MS).unref();
 
 const MAX_MEDIA = 16 * 1024 * 1024; // keep in step with lib/whatsapp/media.ts MAX_MEDIA_BYTES
 let fullSyncRefused = false;
@@ -186,7 +231,7 @@ async function start() {
   const browser = meta.browser || (triedFullSync ? Browsers.macOS("Chrome") : Browsers.macOS("Desktop"));
   sock = makeWASocket({
     auth, version, browser, logger: pino({ level: process.env.WHATSAPP_QR_BAILEYS_LOG || "silent" }), markOnlineOnConnect: false,
-    // Monitoring lines ask the phone for its full chat history when they are (re)linked, like WhatsApp Web does.
+    // Monitoring lines (receive-only / manual-only) ask the phone for its full chat history when they are (re)linked, like WhatsApp Web does.
     // Only on a FRESH link: changing this flag on an already-linked session makes WhatsApp drop the connection (428).
     // If WhatsApp still refuses the full-sync link with 428 before any QR appears, fullSyncRefused makes every
     // later attempt a normal link (recent history still arrives) instead of looping.
@@ -194,6 +239,7 @@ async function start() {
     ...(IMPORT_HISTORY ? { shouldSyncHistoryMessage: () => true } : {}),
   });
   sock.ev.on("creds.update", saveCreds);
+  if (WATCH.length) sock.ev.on("presence.update", onPresence);
   let sawQr = false;
 
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
@@ -204,6 +250,7 @@ async function start() {
       if (!meta.browser && browser[1] !== "Desktop") { meta.browser = browser; saveMeta(meta); }
       onConnectionState("open");
       if (PRIVACY_GUARD) setTimeout(() => { checkPrivacy(); }, 15_000); // once right after (re)connecting, then every PRIVACY_CHECK_MS
+      if (WATCH.length) setTimeout(() => { refreshPresence(); }, 10_000);
     }
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode;
@@ -282,7 +329,7 @@ async function start() {
   });
 }
 
-const IMPORT_HISTORY = RECEIVE_ONLY || /^(1|true|yes|on)$/i.test(String(process.env.WHATSAPP_QR_IMPORT_HISTORY || ""));
+const IMPORT_HISTORY = MONITORED || /^(1|true|yes|on)$/i.test(String(process.env.WHATSAPP_QR_IMPORT_HISTORY || ""));
 const HISTORY_DAYS = Number(process.env.WHATSAPP_QR_HISTORY_DAYS || 180);       // older history messages are skipped
 const HISTORY_MEDIA_DAYS = Number(process.env.WHATSAPP_QR_HISTORY_MEDIA_DAYS || 30); // older ones keep a label, no download
 // Chats whose media is always downloaded, however old (digits, comma-separated), e.g. a customer under review.
@@ -457,12 +504,13 @@ http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/status") {
       const w = warmupCap();
-      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null, receiveOnly: RECEIVE_ONLY, ...(PRIVACY_GUARD ? { privacy } : {}) });
+      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null, receiveOnly: RECEIVE_ONLY, manualOnly: MANUAL_ONLY, ...(PRIVACY_GUARD ? { privacy } : {}), ...(WATCH.length ? { watched } : {}) });
     }
 
     if (RECEIVE_ONLY && req.method === "POST" && (url.pathname === "/send" || url.pathname === "/delete")) return json(res, 403, { ok: false, error: RECEIVE_ONLY_ERROR });
     if (req.method === "POST" && url.pathname === "/send") {
-      const { to, body = "", mediaUrl, mediaKind } = await readJson(req);
+      const { to, body = "", mediaUrl, mediaKind, manual } = await readJson(req);
+      if (MANUAL_ONLY && manual !== true) return json(res, 403, { ok: false, error: MANUAL_ONLY_ERROR });
       if (!/^\d{8,15}$/.test(String(to || "")) || typeof body !== "string" || (!body && !mediaUrl)) return json(res, 400, { ok: false, error: "need digits-only 'to' and 'body' (or mediaUrl)" });
       if (mediaUrl && !/^https:\/\//.test(String(mediaUrl))) return json(res, 400, { ok: false, error: "mediaUrl must be https" });
       try { return json(res, 200, { ok: true, id: await enqueueSend(to, body, mediaUrl, mediaKind) }); }

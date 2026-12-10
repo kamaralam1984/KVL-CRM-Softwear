@@ -16,6 +16,10 @@
 //            (no new chats, no replies, no failover). Their chats still show in the inbox and replies go
 //            out from an outbound number. A line whose QR service runs with WHATSAPP_QR_RECEIVE_ONLY=1 is
 //            treated the same way (and refuses /send itself, so this holds even if the CRM is misconfigured).
+//            optional WHATSAPP_QR_MANUAL_ONLY_NUMBERS="7488937465" — these numbers send ONLY what a person types in
+//            the CRM inbox in one of their own chats. Never used by automations, broadcasts, follow-ups, alerts,
+//            new outreach or failover. A line whose QR service runs with WHATSAPP_QR_MANUAL_ONLY=1 is treated the
+//            same way (and refuses any /send not marked manual).
 //   twilio — existing Twilio sender (TWILIO_*), unchanged.
 //
 // Same convention as the rest of lib/messaging: real when configured, logged mock
@@ -103,7 +107,7 @@ export function qrLines(env: NodeJS.ProcessEnv = process.env): string[] {
 /** Errors that mean "this line can't send right now" (try the next one), not "this recipient is bad". */
 export function isLineUnavailable(status: number, error: string): boolean {
   if (status === 0 || status === 401 || status === 404) return true; // unreachable / misconfigured line
-  if (status === 403 && /receive-only/i.test(error)) return true; // line refuses to send by design
+  if (status === 403 && /receive-only|manual-only/i.test(error)) return true; // line refuses to send by design
   return status >= 500 && /not connected|daily cap|warm-up|internal_error/i.test(error);
 }
 
@@ -118,6 +122,11 @@ export function outboundNumbers(env: NodeJS.ProcessEnv = process.env): string[] 
 /** Digits of the numbers the CRM must never send from (WHATSAPP_QR_RECEIVE_ONLY_NUMBERS). */
 export function receiveOnlyNumbers(env: NodeJS.ProcessEnv = process.env): string[] {
   return numberList(env.WHATSAPP_QR_RECEIVE_ONLY_NUMBERS);
+}
+
+/** Digits of the numbers that only send manual CRM replies (WHATSAPP_QR_MANUAL_ONLY_NUMBERS). */
+export function manualOnlyNumbers(env: NodeJS.ProcessEnv = process.env): string[] {
+  return numberList(env.WHATSAPP_QR_MANUAL_ONLY_NUMBERS);
 }
 
 /**
@@ -138,19 +147,20 @@ export function orderedLines(lines: string[], preferred: number | undefined, out
 }
 
 // Which number is linked on each line (from the QR service), and which lines are receive-only, cached briefly.
-interface LineInfo { map: Map<number, string>; receiveOnly: Set<number> }
+interface LineInfo { map: Map<number, string>; receiveOnly: Set<number>; manualOnly?: Set<number> }
 let lineNumbers: { at: number; key: string; info: LineInfo } | null = null;
 async function linkedNumbers(lines: string[], secret: string): Promise<LineInfo> {
   const key = lines.join("|");
   if (lineNumbers && lineNumbers.key === key && Date.now() - lineNumbers.at < 60_000) return lineNumbers.info;
-  const info: LineInfo = { map: new Map(), receiveOnly: new Set() };
+  const info: LineInfo = { map: new Map(), receiveOnly: new Set(), manualOnly: new Set() };
   await Promise.all(lines.map(async (url, i) => {
     try {
       const r = await fetch(`${url}/status`, { headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(3_000) });
-      const j = (await r.json().catch(() => ({}))) as { me?: string | null; receiveOnly?: boolean };
+      const j = (await r.json().catch(() => ({}))) as { me?: string | null; receiveOnly?: boolean; manualOnly?: boolean };
       const digits = String(j.me ?? "").split(":")[0].split("@")[0].replace(/\D/g, "");
       if (digits) info.map.set(i + 1, digits);
       if (j.receiveOnly) info.receiveOnly.add(i + 1);
+      if (j.manualOnly) info.manualOnly?.add(i + 1);
     } catch { /* unreachable line: no number */ }
   }));
   lineNumbers = { at: Date.now(), key, info };
@@ -164,6 +174,23 @@ export function blockedLines(info: LineInfo, receiveOnly: string[]): number[] {
   return [...out];
 }
 
+/** Lines that send only manual CRM replies: flagged by their QR service, or linked to a WHATSAPP_QR_MANUAL_ONLY_NUMBERS number. */
+export function manualOnlyLines(info: LineInfo, manualOnly: string[]): number[] {
+  const out = new Set(info.manualOnly ?? []);
+  for (const [line, n] of info.map) if (manualOnly.includes(n)) out.add(line);
+  return [...out];
+}
+
+/**
+ * Lines one send must skip. Receive-only lines always; manual-only lines too, except the chat's own line for a
+ * manual reply typed in the CRM (`manual` + that line preferred).
+ */
+export function sendBlockedLines(receiveOnly: number[], manualOnly: number[], manual: boolean, preferredLine?: number): number[] {
+  const out = new Set(receiveOnly);
+  for (const l of manualOnly) if (!(manual && l === preferredLine)) out.add(l);
+  return [...out];
+}
+
 /** true → this QR line is receive-only (the CRM must not send or delete-for-everyone from it). */
 export async function isReceiveOnlyLine(env: NodeJS.ProcessEnv, line: number): Promise<boolean> {
   const lines = qrLines(env);
@@ -172,7 +199,7 @@ export async function isReceiveOnlyLine(env: NodeJS.ProcessEnv, line: number): P
 }
 let rotateCounter = 0;
 
-async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, timeoutMs: number, mockLabel: string, preferredLine?: number): Promise<SendResult> {
+async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, timeoutMs: number, mockLabel: string, preferredLine?: number, manual = false): Promise<SendResult> {
   const lines = qrLines(env);
   const secret = env.WHATSAPP_QR_SECRET;
   if (!lines.length || !secret) {
@@ -184,7 +211,8 @@ async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, 
   // Receive-only numbers are never used — not for new chats, replies or failover.
   const allowNums = outboundNumbers(env);
   const linked = await linkedNumbers(lines, secret);
-  const blocked = blockedLines(linked, receiveOnlyNumbers(env));
+  // Manual-only numbers send nothing automatic: only a person's reply in one of their own chats.
+  const blocked = sendBlockedLines(blockedLines(linked, receiveOnlyNumbers(env)), manualOnlyLines(linked, manualOnlyNumbers(env)), manual, preferredLine);
   let outbound: number[] = [];
   if (allowNums.length && lines.length > 1) outbound = [...linked.map.entries()].filter(([, n]) => allowNums.includes(n)).map(([l]) => l);
   const order = orderedLines(lines, preferredLine, outbound, preferredLine ? 0 : rotateCounter++, blocked);
@@ -199,7 +227,7 @@ async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, 
       const res = await fetch(`${base}/send`, {
         method: "POST",
         headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(manual ? { ...payload, manual: true } : payload),
         signal: AbortSignal.timeout(timeoutMs),
       });
       status = res.status;
@@ -219,8 +247,9 @@ async function qrSend(env: NodeJS.ProcessEnv, payload: Record<string, unknown>, 
   return { ok: false, mock: false, detail: last };
 }
 
-export async function sendWhatsAppQr(to: string, body: string, env: NodeJS.ProcessEnv = process.env, line?: number): Promise<SendResult> {
-  return qrSend(env, { to: waDigits(to), body }, 30_000, body, line);
+/** `manual` = a person typed this in the CRM (only then may a manual-only line send it). */
+export async function sendWhatsAppQr(to: string, body: string, env: NodeJS.ProcessEnv = process.env, line?: number, manual = false): Promise<SendResult> {
+  return qrSend(env, { to: waDigits(to), body }, 30_000, body, line, manual);
 }
 
 // ── Media + templates ────────────────────────────────────────────────────────
@@ -249,8 +278,8 @@ export async function sendWhatsAppCloudMedia(to: string, mediaUrl: string, capti
   } catch (err) { return { ok: false, mock: false, detail: String(err) }; }
 }
 
-export async function sendWhatsAppQrMedia(to: string, mediaUrl: string, caption = "", env: NodeJS.ProcessEnv = process.env, line?: number): Promise<SendResult> {
-  return qrSend(env, { to: waDigits(to), body: caption, mediaUrl, mediaKind: mediaKind(mediaUrl) }, 60_000, `media ${mediaUrl}`, line);
+export async function sendWhatsAppQrMedia(to: string, mediaUrl: string, caption = "", env: NodeJS.ProcessEnv = process.env, line?: number, manual = false): Promise<SendResult> {
+  return qrSend(env, { to: waDigits(to), body: caption, mediaUrl, mediaKind: mediaKind(mediaUrl) }, 60_000, `media ${mediaUrl}`, line, manual);
 }
 
 export async function sendWhatsAppCloudTemplate(to: string, name: string, language: string, params: string[], env: NodeJS.ProcessEnv = process.env): Promise<SendResult> {

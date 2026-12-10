@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCheck, AlertTriangle, Trash2, Ban, History, ArrowLeft, Images, Phone, Copy, ChevronDown } from "lucide-react";
 import { getInbox, getThread, assignConversationTo, listTeamNames, listTemplates, getWaLineNumbers, deletableForEveryone, deleteMessage, deleteConversation, requestChatHistory, type WaLineInfo } from "@/lib/actions/comms";
 import { Btn, Badge, token, useLoad, s, type Row } from "./ui";
+import WaPresenceLabel, { presenceText } from "./WaPresenceLabel";
 import ConversationList from "./chat/ConversationList";
 import Composer from "./chat/Composer";
 import MediaViewer, { type ViewerItem } from "./chat/MediaViewer";
@@ -36,7 +37,7 @@ export default function InboxTab() {
   const [team] = useLoad(() => listTeamNames(token()), [] as string[]);
   const [quick] = useLoad(() => listTemplates("quick_reply", token()), [] as Row[]);
   const [tpls] = useLoad(() => listTemplates("whatsapp", token()), [] as Row[]);
-  const [loadedLines] = useLoad<WaLineInfo[] | null>(() => getWaLineNumbers(token()).catch(() => NO_LINES), null, 60_000);
+  const [loadedLines] = useLoad<WaLineInfo[] | null>(() => getWaLineNumbers(token()).catch(() => NO_LINES), null, 20_000); // 20 s: keeps "online" / "last seen" current
   const lines = loadedLines ?? NO_LINES;
   const [holdLineRow] = useState(expectMultiLine);
   useEffect(() => {
@@ -190,7 +191,8 @@ export default function InboxTab() {
                 className={`shrink-0 min-h-[36px] px-3 rounded-lg border text-[11px] flex items-center gap-1.5 ${on ? "border-[#c9a84c]/60 bg-[#c9a84c]/10 text-[#e6c870]" : "border-white/[0.08] text-slate-400 hover:text-slate-200"}`}>
                 {k === "all" ? "All numbers" : <>
                   <span className={`h-1.5 w-1.5 rounded-full ${info?.state === "open" ? "bg-emerald-400" : "bg-amber-400"}`} aria-hidden />
-                  {numberLabel(k)}{info?.receiveOnly && <span className="text-[9px] text-amber-300/80">receive-only</span>}{info?.state !== "open" && <span className="sr-only"> (not connected)</span>}
+                  {numberLabel(k)}{info?.receiveOnly && <span className="text-[9px] text-amber-300/80">receive-only</span>}{info?.manualOnly && <span className="text-[9px] text-sky-300/80">manual only</span>}{info?.state !== "open" && <span className="sr-only"> (not connected)</span>}
+                  <WaPresenceLabel presence={info?.presence} className="text-[9px]" />
                   {unread > 0 && <Badge tone="gold">{String(unread)}</Badge>}</>}
               </button>
             );
@@ -213,7 +215,9 @@ export default function InboxTab() {
                 <p className="text-[10px] text-slate-500 truncate">
                   {s(active.contact_name) && s(active.contact_name) !== s(active.contact_phone) ? s(active.contact_phone) : s(active.channel).toUpperCase()}
                   {multi && lineOf(active) > 0 && (activeLine?.receiveOnly
-                    ? <span className="text-amber-300/90" title="The CRM never sends from this number — replies go out from your sending number"> · on {numberLabel(lineOf(active))} · receive-only{(() => { const out = lines.find((l) => !l.receiveOnly && l.state === "open" && l.number); return out ? ` · replies from ${numberLabel(out.line)}` : ""; })()}</span>
+                    ? <span className="text-amber-300/90" title="The CRM never sends from this number — replies go out from your sending number"> · on {numberLabel(lineOf(active))}{presenceText(activeLine.presence) ? <> · <WaPresenceLabel presence={activeLine.presence} /></> : null} · receive-only{(() => { const out = lines.find((l) => !l.receiveOnly && l.state === "open" && l.number); return out ? ` · replies from ${numberLabel(out.line)}` : ""; })()}</span>
+                    : activeLine?.manualOnly
+                    ? <span className="text-sky-300/90" title="Replies you type here go out from this number; nothing automatic is ever sent from it"> · via {numberLabel(lineOf(active))}{presenceText(activeLine.presence) ? <> · <WaPresenceLabel presence={activeLine.presence} /></> : null} · manual replies only</span>
                     : <span className="text-emerald-400/80" title="Replies go out from this number"> · via {numberLabel(lineOf(active))}</span>)}
                 </p>
               </div>
@@ -223,7 +227,7 @@ export default function InboxTab() {
               )}
               <button type="button" onClick={() => setShowMedia((v) => !v)} aria-pressed={showMedia} aria-label={showMedia ? "Back to messages" : `Shared media (${gallery.length})`} title="Photos, videos & documents"
                 className={`h-10 w-10 shrink-0 grid place-items-center rounded-lg ${showMedia ? "text-[#e6c870] bg-[#c9a84c]/10" : "text-slate-400 hover:text-slate-100 hover:bg-white/[0.06]"}`}><Images size={16} aria-hidden /></button>
-              {activeLine?.receiveOnly && (
+              {(activeLine?.receiveOnly || activeLine?.manualOnly) && (
                 <button type="button" onClick={loadHistory} disabled={loadingHistory} aria-label="Load full history from the phone" title="Fetch this chat's older messages (both sides) from the phone — nothing is sent to the customer"
                   className="h-10 min-w-10 px-2 shrink-0 rounded-lg border border-[#c9a84c]/40 text-[10px] text-[#e6c870] hover:bg-[#c9a84c]/10 disabled:opacity-50 flex items-center justify-center gap-1">
                   <History size={14} aria-hidden /><span className="hidden lg:inline">{loadingHistory ? "Requesting…" : "Full history"}</span></button>

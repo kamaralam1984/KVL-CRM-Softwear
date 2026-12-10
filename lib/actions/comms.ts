@@ -17,8 +17,9 @@ import { logCallOutcome } from "@/lib/telephony/outcomes";
 import type { CallOutcome } from "@/lib/telephony/outcomeTypes";
 import { normalizePhone } from "@/lib/identity/resolve";
 import { waEnv } from "@/lib/whatsapp/config";
-import { whatsappProvider, qrLines, isReceiveOnlyLine, receiveOnlyNumbers, mediaKind } from "@/lib/messaging/whatsappProviders";
+import { whatsappProvider, qrLines, isReceiveOnlyLine, receiveOnlyNumbers, manualOnlyNumbers, mediaKind } from "@/lib/messaging/whatsappProviders";
 import { storedMediaId, mediaLabel } from "@/lib/whatsapp/media";
+import type { WaPresence } from "@/lib/whatsapp/presence";
 
 type Row = Record<string, unknown>;
 const ok = async (t: string | undefined, a: "read" | "create" | "update" | "delete") => assertCan(t, "automation", a);
@@ -139,6 +140,16 @@ export async function listTeamNames(token?: string): Promise<string[]> {
   try { const { data } = await getDb().from("team_members").select("name").order("name"); return (data ?? []).map((t) => t.name as string); } catch { return []; }
 }
 
+/** The WhatsApp line a conversation lives on, or undefined (then the contact's last line is used). Never throws. */
+async function conversationWaLine(conversationId: string): Promise<number | undefined> {
+  if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return undefined;
+  try {
+    const { data } = await getDb().from("conversations").select("wa_line").eq("id", conversationId).maybeSingle();
+    const line = Number(data?.wa_line);
+    return Number.isInteger(line) && line >= 1 ? line : undefined;
+  } catch { return undefined; }
+}
+
 /** A HUMAN reply from the hub: text, media (image/PDF URL) or an approved WhatsApp template. Clears the 24h clock. */
 export async function sendHumanMessage(p: {
   conversationId: string; channel: "whatsapp" | "sms"; phone: string; body: string; mediaUrl?: string;
@@ -148,10 +159,12 @@ export async function sendHumanMessage(p: {
   if (!(await ok(token, "create"))) return { ok: false, detail: "Forbidden" };
   const mediaUrl = p.channel === "sms" || p.template ? undefined : p.mediaUrl?.trim() || undefined;
   if (mediaUrl && !/^https?:\/\//i.test(mediaUrl)) return { ok: false, detail: "The attachment link must start with https://" };
+  // Typed by a person: goes out from the chat's own WhatsApp line (a manual-only line accepts only this).
+  const wa = p.channel === "whatsapp" ? { waLine: await conversationWaLine(p.conversationId), manual: true } : {};
   const r = p.channel === "sms" ? await sendSms(p.phone, p.body)
-    : p.template ? await sendWhatsAppTemplate(p.phone, { ...p.template, fallbackBody: p.body })
-    : mediaUrl ? await sendWhatsAppMedia(p.phone, mediaUrl, p.body)
-    : await sendWhatsApp(p.phone, p.body);
+    : p.template ? await sendWhatsAppTemplate(p.phone, { ...p.template, fallbackBody: p.body }, wa)
+    : mediaUrl ? await sendWhatsAppMedia(p.phone, mediaUrl, p.body, wa)
+    : await sendWhatsApp(p.phone, p.body, wa);
   if (!r.ok) return { ok: false, detail: r.detail };
   // The chat shows the attachment from media_url: our own uploads as a same-origin path (works on every
   // domain the CRM is served from), other links as given. The text stays the caption, or "[image]" etc.
@@ -321,7 +334,9 @@ export async function getCommsReport(token?: string): Promise<CommsReport | null
 }
 
 // ── WhatsApp lines (connected numbers) for the inbox filter ──────────────────
-export type WaLineInfo = { line: number; number: string; state: string; /** CRM never sends from this number. */ receiveOnly?: boolean };
+export type WaLineInfo = { line: number; number: string; state: string; /** CRM never sends from this number. */ receiveOnly?: boolean; /** Sends only replies typed in the CRM, nothing automatic. */ manualOnly?: boolean; /** "online" / last seen, when another line watches this number. */ presence?: WaPresence };
+const PRESENCE_STATUSES = new Set<WaPresence["status"]>(["online", "typing", "recording", "offline", "unknown"]);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 /** Each WhatsApp QR line with the number linked on it (empty when not linked). */
 export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
   await requirePermission("whatsapp", "read", token);
@@ -329,17 +344,29 @@ export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
   try {
     const env = await waEnv();
     if (whatsappProvider(env) !== "qr" || !env.WHATSAPP_QR_SECRET) return [];
-    const ro = receiveOnlyNumbers(env);
-    return await Promise.all(qrLines(env).map(async (url, i) => {
+    const ro = receiveOnlyNumbers(env), mo = manualOnlyNumbers(env);
+    // A line can watch other numbers' presence (WHATSAPP_QR_WATCH_PRESENCE) — attach it to the line with that number.
+    const seen = new Map<string, WaPresence>();
+    const lines: WaLineInfo[] = await Promise.all(qrLines(env).map(async (url, i) => {
       try {
         const r = await fetch(`${url}/status`, { headers: { Authorization: `Bearer ${env.WHATSAPP_QR_SECRET}` }, signal: AbortSignal.timeout(4_000) });
-        const j = (await r.json().catch(() => ({}))) as { me?: string | null; state?: string; receiveOnly?: boolean };
+        const j = (await r.json().catch(() => ({}))) as { me?: string | null; state?: string; receiveOnly?: boolean; manualOnly?: boolean; watched?: Record<string, { presence?: string; lastSeen?: unknown; at?: unknown }> };
         const number = String(j.me ?? "").split(":")[0].split("@")[0].replace(/\D/g, "");
-        return { line: i + 1, number, state: String(j.state ?? "unknown"), receiveOnly: Boolean(j.receiveOnly) || (number !== "" && ro.includes(number)) };
+        if (j.state === "open" && j.watched && typeof j.watched === "object") {
+          for (const [key, p] of Object.entries(j.watched)) {
+            const n = key.replace(/\D/g, "");
+            const status = PRESENCE_STATUSES.has(p?.presence as WaPresence["status"]) ? (p.presence as WaPresence["status"]) : "unknown";
+            const next: WaPresence = { status, lastSeen: num(p?.lastSeen), at: num(p?.at) };
+            const prev = seen.get(n);
+            if (n && (!prev || (next.at ?? 0) > (prev.at ?? 0))) seen.set(n, next);
+          }
+        }
+        return { line: i + 1, number, state: String(j.state ?? "unknown"), receiveOnly: Boolean(j.receiveOnly) || (number !== "" && ro.includes(number)), manualOnly: Boolean(j.manualOnly) || (number !== "" && mo.includes(number)) };
       } catch {
         return { line: i + 1, number: "", state: "unreachable" };
       }
     }));
+    return lines.map((l) => (l.number && seen.has(l.number) ? { ...l, presence: seen.get(l.number) } : l));
   } catch (e) { fail(e); return []; }
 }
 
