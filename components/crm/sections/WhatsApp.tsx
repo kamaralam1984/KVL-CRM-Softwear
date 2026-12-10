@@ -5,14 +5,16 @@
 //   Auto Reply → keyword rules saved in the DB, applied to every inbound message
 //   Calls      → click-to-call + call outcomes
 //   Setup      → connect the business number (Cloud API / QR / Twilio)
+//   Monitor    → admins: today's report per monitored sales line + monitoring alerts
 import { useState } from "react";
-import { MessageCircle, Megaphone, Bot, Phone, Plug } from "lucide-react";
+import { MessageCircle, Megaphone, Bot, Phone, Plug, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import InboxTab from "./comms/InboxTab";
 import BroadcastTab from "./comms/BroadcastTab";
 import AutoReplyTab from "./comms/AutoReplyTab";
 import CallsTab from "./comms/CallsTab";
 import WhatsAppSetupTab from "./comms/WhatsAppSetupTab";
+import MonitorTab from "./comms/MonitorTab";
 
 const TABS = [
   { id: "chats", label: "Chats", icon: MessageCircle, el: InboxTab },
@@ -20,6 +22,7 @@ const TABS = [
   { id: "auto", label: "Auto Reply", icon: Bot, el: AutoReplyTab },
   { id: "calls", label: "Calls", icon: Phone, el: CallsTab },
   { id: "setup", label: "Setup", icon: Plug, el: WhatsAppSetupTab },
+  { id: "monitor", label: "Monitor", icon: ShieldCheck, el: MonitorTab },
 ] as const;
 
 export default function WhatsApp() {

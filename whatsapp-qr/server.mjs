@@ -106,7 +106,8 @@ let closedTimer = null, alerted = false;
 async function forwardState(st, reason = "") {
   if (!CRM_URL) return;
   try {
-    await fetch(`${CRM_URL}/api/whatsapp/qr/inbound`, { method: "POST", headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" }, body: JSON.stringify({ type: "state", state: st, reason, line: LINE }) });
+    // Through the outbox: a "logged out" alert must not be lost because the CRM was restarting at that moment.
+    await deliver({ type: "state", state: st, reason, line: LINE, ...(MONITORED ? { monitored: true } : {}) });
   } catch (err) { log.error({ err: String(err) }, "forwarding state failed"); }
 }
 function onConnectionState(st, reason = "") {
@@ -299,6 +300,7 @@ async function start() {
     // Appends are handled a few seconds later so our own sends are in sentIds by then (the CRM also dedupes by id),
     // and only when recent — so a reconnect never loses messages, but old ones aren't replayed.
     for (const m of messages) {
+      if (type === "notify" && MONITORED && reportDeleteOrEdit(m)) continue;
       if (type === "notify") { if (!(m.key.fromMe && sentIds.has(m.key.id))) mirror(m).catch((err) => log.warn({ err: String(err) }, "mirror failed")); continue; }
       if (type !== "append") continue;
       const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) * 1000;
@@ -397,6 +399,21 @@ function describe(msg) {
   if (!types.length) return null;
   log.info({ types }, "unsupported message type"); // type names only, never content
   return "[unsupported message — see the phone]";
+}
+
+// Monitored lines: "delete for everyone" (protocol REVOKE = 0) and edits (MESSAGE_EDIT = 14) in a 1:1 chat → the CRM
+// raises an alert quoting the original (which it keeps). Returns true when `m` was such a protocol message.
+function reportDeleteOrEdit(m) {
+  const pm = normalizeMessageContent(m.message)?.protocolMessage;
+  if (!pm || (pm.type !== 0 && pm.type !== 14) || !pm.key?.id) return false;
+  (async () => {
+    const jid = await chatJid(m.key);
+    if (!jid) return; // group / broadcast / unresolvable
+    let text;
+    if (pm.type === 14 && pm.editedMessage) { const em = normalizeMessageContent(pm.editedMessage) || pm.editedMessage; text = describe(em) ?? undefined; }
+    await forwardEvent({ type: "monitor", event: pm.type === 0 ? "deleted" : "edited", chat: jid.split("@")[0], id: String(pm.key.id), fromMe: Boolean(m.key.fromMe), ...(text ? { text } : {}) });
+  })().catch((err) => log.warn({ err: String(err) }, "delete/edit report failed"));
+  return true;
 }
 
 let historyQueue = Promise.resolve();

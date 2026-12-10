@@ -13,6 +13,7 @@ import { runAfterResponse } from "@/lib/messaging/background";
 import { applyDeliveryStatus, type DeliveryStatus } from "@/lib/messaging/status";
 import { mediaLabel, saveInboundMedia } from "@/lib/whatsapp/media";
 import { notifyTeam } from "@/lib/notify/team";
+import { recordMonitorEvent, onMessageDeletedOrEdited, checkPhoneMessageLeakage } from "@/lib/monitoring/engine";
 
 /** One privacy setting the QR service found hidden on a monitoring line and tried to restore. */
 interface PrivacyChange { setting?: string; from?: string; to?: string; restored?: boolean }
@@ -33,13 +34,22 @@ export async function POST(req: NextRequest) {
     if (got.length !== want.length || !timingSafeEqual(got, want)) {
       return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     }
-    const j = (await req.json()) as { changes?: PrivacyChange[]; fromMe?: boolean; history?: boolean; ts?: number; line?: string; type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
+    const j = (await req.json()) as { changes?: PrivacyChange[]; monitored?: boolean; event?: string; chat?: string; text?: string; fromMe?: boolean; history?: boolean; ts?: number; line?: string; type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
     if (j.type === "state") { // QR service connection health → in-app alert (bell) + team contacts
       const st = String(j.state ?? "");
       const line = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
-      const which = line > 1 ? `Backup WhatsApp number (line ${line})` : "WhatsApp number";
-      if (st === "open") await notifyTeam({ kind: "whatsapp_status", priority: "normal", title: `✅ ${which} reconnected`, body: line > 1 ? "It's ready to take over if the main number is unavailable." : "Broadcasts and replies are flowing again." });
-      else if (st === "closed" || st === "logged_out") await notifyTeam({ kind: "whatsapp_status", priority: line > 1 ? "normal" : "high", title: st === "logged_out" ? `⚠ ${which} logged out — re-scan the QR` : `⚠ ${which} disconnected`, body: `${String(j.reason ?? "").slice(0, 200)} Open CRM ▸ WhatsApp ▸ Setup to reconnect.${line > 1 ? "" : " Messages fall over to a backup number if one is linked."}`.trim() });
+      // A monitored sales number going offline is how monitoring would be escaped (unlinking the CRM on the phone),
+      // so it is as urgent as the main number.
+      const monitored = j.monitored === true;
+      const which = monitored ? `Sales WhatsApp number (line ${line}, monitored)` : line > 1 ? `Backup WhatsApp number (line ${line})` : "WhatsApp number";
+      const at = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+      if (st === "open") await notifyTeam({ kind: "whatsapp_status", priority: monitored ? "high" : "normal", title: `✅ ${which} reconnected (${at})`, body: monitored ? "Monitoring is running again." : line > 1 ? "It's ready to take over if the main number is unavailable." : "Broadcasts and replies are flowing again." });
+      else if (st === "closed" || st === "logged_out") {
+        const title = st === "logged_out" ? `🚨 ${which} logged out / unlinked (${at}) — re-scan the QR` : `⚠ ${which} disconnected (${at})`;
+        const body = `${String(j.reason ?? "").slice(0, 200)} Open CRM ▸ WhatsApp ▸ Setup to reconnect.${monitored ? " Until then its chats are NOT being recorded." : line > 1 ? "" : " Messages fall over to a backup number if one is linked."}`.trim();
+        if (monitored) await recordMonitorEvent({ kind: st === "logged_out" ? "logged_out" : "disconnected", ref: `${line}:${Date.now()}`, line, title, body });
+        await notifyTeam({ kind: "whatsapp_status", priority: line === 1 || monitored ? "high" : "normal", title, body });
+      }
       return NextResponse.json({ ok: true });
     }
     if (j.type === "privacy") { // monitoring line: someone hid Last seen / Online on the phone; the QR service set it back
@@ -49,11 +59,17 @@ export async function POST(req: NextRequest) {
       const at = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
       const allRestored = changes.every((c) => c.restored === true);
       const lines = changes.map((c) => `${c.setting === "last" ? "Last seen" : "Online"}: changed to "${privacyLabel(c.from)}" on the phone — ${c.restored ? `CRM set it back to "${privacyLabel(c.to)}"` : "could NOT be set back, change it on the phone"}.`);
-      await notifyTeam({
-        kind: "whatsapp_privacy", priority: "high",
-        title: `🚨 WhatsApp line ${line}: last seen / online was hidden (${at})${allRestored ? " — turned back on" : ""}`,
-        body: lines.join("\n"),
-      });
+      const title = `🚨 WhatsApp line ${line}: last seen / online was hidden (${at})${allRestored ? " — turned back on" : ""}`;
+      await recordMonitorEvent({ kind: "privacy", ref: `${line}:${Date.now()}`, line, title, body: lines.join("\n"), data: { changes } });
+      await notifyTeam({ kind: "whatsapp_privacy", priority: "high", title, body: lines.join("\n") });
+      return NextResponse.json({ ok: true });
+    }
+    if (j.type === "monitor") { // monitored line: a message was deleted for everyone or edited (the CRM keeps the original)
+      const line = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
+      const event = j.event === "deleted" || j.event === "edited" ? j.event : null;
+      const chat = String(j.chat ?? "").replace(/\D/g, "");
+      if (!event || !chat || !j.id) return NextResponse.json({ ok: false, error: "bad_request" }, { status: 400 });
+      await onMessageDeletedOrEdited({ line, event, chat, id: String(j.id), fromMe: j.fromMe === true, text: typeof j.text === "string" ? j.text.slice(0, 4000) : undefined });
       return NextResponse.json({ ok: true });
     }
     if (j.type === "status") { // delivery / read receipt for a message we sent (QR service forwards Baileys receipts)
@@ -77,7 +93,10 @@ export async function POST(req: NextRequest) {
       }
       if (j.fromMe) { // typed on the linked phone — show it in the chat, never treat it as a customer message
         const to = normalizePhone(from);
-        if (to) await recordPhoneSentMessage(to, text.slice(0, 4000), id, mediaUrl, waLine);
+        if (to) {
+          await recordPhoneSentMessage(to, text.slice(0, 4000), id, mediaUrl, waLine);
+          await checkPhoneMessageLeakage({ line: waLine, contactPhone: to, text: String(j.body ?? ""), messageId: id }); // monitored lines only
+        }
         return;
       }
       await processInboundWhatsapp(from, text, id, mediaUrl, waLine);

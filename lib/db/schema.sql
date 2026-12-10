@@ -1500,3 +1500,21 @@ end $$;
 create or replace trigger conversations_archive_delete before delete on conversations for each row execute procedure archive_deleted_row();
 create or replace trigger messages_archive_delete before delete on messages for each row execute procedure archive_deleted_row();
 create or replace trigger wa_media_archive_delete before delete on wa_media for each row execute procedure archive_deleted_row();
+
+-- ── WhatsApp sales-line monitoring events (2026-12-10) ──────────────────────────────
+-- One row per monitoring event on a monitored (manual-only / receive-only) WhatsApp line: unanswered customer,
+-- deleted / edited message, lead-leakage text, privacy change, daily summary. (kind, ref) is unique so a retry or
+-- the next cron run never alerts twice; the rows are the history shown in WhatsApp ▸ Monitor.
+create table if not exists wa_monitor_events (
+  id              bigserial primary key,
+  kind            text not null,
+  ref             text not null,
+  line            int,
+  conversation_id uuid references conversations(id) on delete set null,
+  title           text not null default '',
+  body            text not null default '',
+  data            jsonb not null default '{}'::jsonb,
+  created_at      timestamptz not null default now(),
+  unique (kind, ref)
+);
+create index if not exists wa_monitor_events_time_idx on wa_monitor_events (created_at desc);

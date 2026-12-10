@@ -191,6 +191,18 @@ export function sendBlockedLines(receiveOnly: number[], manualOnly: number[], ma
   return [...out];
 }
 
+/**
+ * Monitored lines (sales numbers watched by the CRM): receive-only or manual-only, by number or the QR service's flag.
+ * Also returns the digits linked on every line (company numbers). Never throws.
+ */
+export async function monitoredLines(env: NodeJS.ProcessEnv): Promise<{ lines: number[]; numbers: Map<number, string> }> {
+  const lines = qrLines(env);
+  if (!env.WHATSAPP_QR_SECRET || !lines.length) return { lines: [], numbers: new Map() };
+  const info = await linkedNumbers(lines, env.WHATSAPP_QR_SECRET);
+  const set = new Set([...blockedLines(info, receiveOnlyNumbers(env)), ...manualOnlyLines(info, manualOnlyNumbers(env))]);
+  return { lines: [...set].sort((a, b) => a - b), numbers: info.map };
+}
+
 /** true → this QR line is receive-only (the CRM must not send or delete-for-everyone from it). */
 export async function isReceiveOnlyLine(env: NodeJS.ProcessEnv, line: number): Promise<boolean> {
   const lines = qrLines(env);
