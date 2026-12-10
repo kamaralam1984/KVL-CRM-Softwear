@@ -250,6 +250,12 @@ async function start() {
   });
   sock.ev.on("creds.update", saveCreds);
   if (WATCH.length) sock.ev.on("presence.update", onPresence);
+  sock.ev.on("contacts.upsert", (list) => { queueContacts(list).catch(() => {}); });
+  sock.ev.on("contacts.update", (list) => { queueContacts(list).catch(() => {}); });
+  if (MONITORED) sock.ev.on("blocklist.update", ({ blocklist, type }) => {
+    if (type !== "add" && type !== "remove") return;
+    blockNumbers(blocklist).then((numbers) => numbers.length && forwardEvent({ type: "blocklist", mode: type, numbers })).catch(() => {});
+  });
   let sawQr = false;
 
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
@@ -261,6 +267,8 @@ async function start() {
       onConnectionState("open");
       if (PRIVACY_GUARD) setTimeout(() => { checkPrivacy(); }, 15_000); // once right after (re)connecting, then every PRIVACY_CHECK_MS
       if (WATCH.length) setTimeout(() => { refreshPresence(); }, 10_000);
+      if (MONITORED) setTimeout(() => { sendBlocklist(); }, 20_000);
+      setTimeout(() => { syncContactsDaily(); }, 45_000);
     }
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode;
@@ -327,7 +335,8 @@ async function start() {
 
   // Chat history from the phone (on link, or on demand via POST /history). Only imported on receive-only
   // (monitoring) lines, or when WHATSAPP_QR_IMPORT_HISTORY=1 — a sending line's whole history is not wanted.
-  sock.ev.on("messaging-history.set", ({ messages = [], syncType }) => {
+  sock.ev.on("messaging-history.set", ({ messages = [], contacts = [], syncType }) => {
+    if (contacts.length) queueContacts(contacts).catch(() => {});
     if (!IMPORT_HISTORY || !messages.length) return;
     log.info({ count: messages.length, syncType }, "history received — importing (newest first)");
     messages = [...messages].sort((a, b) => Number(b.messageTimestamp ?? 0) - Number(a.messageTimestamp ?? 0));
@@ -416,6 +425,66 @@ function reportDeleteOrEdit(m) {
   return true;
 }
 
+// ── Contact names → CRM ──────────────────────────────────────────────────────────────────────────────────────────
+// The name saved in this phone's contacts (`name`) and the contact's own WhatsApp name (`notify`) arrive through
+// contacts.upsert / contacts.update / history sync. They are batched and sent as {type:"contacts"} so the inbox can
+// show names instead of numbers. Once a day per line the contact list is re-read from WhatsApp (app-state resync)
+// so names saved before this feature existed arrive too. WHATSAPP_QR_CONTACT_SYNC=off disables the daily re-read.
+const CONTACT_SYNC = !/^(0|false|no|off)$/i.test(String(process.env.WHATSAPP_QR_CONTACT_SYNC || ""));
+const pendingContacts = new Map(); // digits → { phone, name?, notify? }
+let contactsTimer = null;
+async function contactPhone(c) {
+  for (const j of [c.phoneNumber, c.id, c.jid]) if (typeof j === "string" && j.endsWith("@s.whatsapp.net")) return j.split("@")[0].split(":")[0];
+  for (const j of [c.id, c.lid]) {
+    if (typeof j === "string" && j.endsWith("@lid")) {
+      try { const pn = await sock?.signalRepository?.lidMapping?.getPNForLID(j); if (pn) return String(pn).split("@")[0].split(":")[0]; } catch {}
+    }
+  }
+  return "";
+}
+async function queueContacts(list) {
+  for (const c of list || []) {
+    const name = typeof c?.name === "string" ? c.name.trim() : "", notify = typeof (c?.notify ?? c?.verifiedName) === "string" ? String(c.notify ?? c.verifiedName).trim() : "";
+    if (!name && !notify) continue;
+    const phone = await contactPhone(c);
+    if (!/^\d{8,15}$/.test(phone)) continue;
+    const prev = pendingContacts.get(phone) || { phone };
+    pendingContacts.set(phone, { ...prev, ...(name ? { name: name.slice(0, 120) } : {}), ...(notify ? { notify: notify.slice(0, 120) } : {}) });
+  }
+  if (pendingContacts.size && !contactsTimer) contactsTimer = setTimeout(flushContacts, 3000);
+}
+async function flushContacts() {
+  contactsTimer = null;
+  const items = [...pendingContacts.values()];
+  pendingContacts.clear();
+  for (let i = 0; i < items.length; i += 500) await forwardEvent({ type: "contacts", items: items.slice(i, i + 500) });
+  if (items.length) log.info({ contacts: items.length }, "contact names sent to the CRM");
+}
+async function syncContactsDaily() {
+  if (!CONTACT_SYNC || state.conn !== "open" || !sock?.resyncAppState) return;
+  if (meta.contactsSyncedAt && Date.now() - meta.contactsSyncedAt < 86_400_000) return;
+  try {
+    await sock.resyncAppState(["critical_unblock_low"], true); // contacts live in this app-state collection
+    meta.contactsSyncedAt = Date.now(); saveMeta(meta);
+    log.info("contact list re-read from WhatsApp");
+  } catch (err) { log.warn({ err: String(err) }, "contact list re-read failed — will retry tomorrow"); meta.contactsSyncedAt = Date.now(); saveMeta(meta); }
+}
+
+// ── Blocked clients (monitored lines) ────────────────────────────────────────────────────────────────────────────
+// Live block / unblock from the phone (blocklist.update) plus the full list on connect and every 30 min, so a
+// block made while the CRM or this service was down is still reported. Numbers only — WhatsApp gives no reason.
+async function blockNumbers(jids) {
+  const out = [];
+  for (const j of jids || []) { const n = await contactPhone({ id: String(j) }); if (n) out.push(n); else log.warn("blocked contact without a resolvable number — skipped"); }
+  return out;
+}
+async function sendBlocklist() {
+  if (!MONITORED || state.conn !== "open" || !sock?.fetchBlocklist) return;
+  try { await forwardEvent({ type: "blocklist", mode: "set", numbers: await blockNumbers(await sock.fetchBlocklist()) }); }
+  catch (err) { log.warn({ err: String(err) }, "block list fetch failed"); }
+}
+if (MONITORED) setInterval(() => { sendBlocklist(); }, 30 * 60_000).unref();
+
 let historyQueue = Promise.resolve();
 const liveCalls = new Map(); // call id → { isVideo, at, acceptedAt }
 
@@ -464,7 +533,8 @@ async function mirror(m, extra = {}) {
       } else if (buf?.length) note = ` (${(buf.length / 1048576).toFixed(1)} MB — too large to save, see the phone)`;
     } catch (err) { log.warn({ err: String(err) }, "media download failed — forwarding text only"); note = " (media no longer available)"; }
   }
-  await forwardInbound(jid.split("@")[0], media ? caption : `${body}${caption && body !== caption ? ` ${caption}` : ""}${note}`, m.key.id, media, Boolean(m.key.fromMe), { ...extra, ...(ts ? { ts } : {}) });
+  const pushName = !m.key.fromMe && typeof m.pushName === "string" && m.pushName.trim() ? m.pushName.trim().slice(0, 120) : undefined; // the customer's own WhatsApp name
+  await forwardInbound(jid.split("@")[0], media ? caption : `${body}${caption && body !== caption ? ` ${caption}` : ""}${note}`, m.key.id, media, Boolean(m.key.fromMe), { ...extra, ...(ts ? { ts } : {}), ...(pushName ? { pushName } : {}) });
   return true;
 }
 

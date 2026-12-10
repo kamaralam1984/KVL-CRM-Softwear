@@ -240,6 +240,11 @@ export default function InboxTab() {
               <button type="button" onClick={() => setConfirmChat(!confirmChat)} aria-label="Delete chat" title="Delete chat"
                 className="h-10 w-10 shrink-0 grid place-items-center rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"><Trash2 size={15} aria-hidden /></button>
             </header>
+            {active.wa_blocked_at ? (
+              <p role="status" className="shrink-0 px-3 py-1.5 text-[11px] border-b border-red-500/20 bg-red-500/10 text-red-300">
+                🚫 This client is blocked on {lineOf(active) > 0 ? numberLabel(lineOf(active)) : "the phone"} since {new Date(s(active.wa_blocked_at)).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} — they cannot message this number.
+              </p>
+            ) : null}
             {/* Assignment on phones (no room in the header) */}
             <div className="sm:hidden flex items-center gap-2 px-3 py-1.5 border-b border-white/[0.04] shrink-0">
               <label htmlFor="assign-chat-m" className="text-[10px] text-slate-500">Assigned to</label>

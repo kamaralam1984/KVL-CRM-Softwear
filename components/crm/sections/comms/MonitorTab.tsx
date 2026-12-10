@@ -1,7 +1,7 @@
 "use client";
 // WhatsApp ▸ Monitor (admins): today's report for each monitored sales line and every monitoring alert
 // (last seen hidden, unanswered customers, deleted / edited messages, possible lead leakage, disconnects).
-import { Activity, Clock, EyeOff, MessageSquare, ShieldAlert, Trash2, Pencil, Unplug, FileBarChart } from "lucide-react";
+import { Activity, Clock, EyeOff, MessageSquare, ShieldAlert, Trash2, Pencil, Unplug, FileBarChart, Ban, CircleCheck } from "lucide-react";
 import { getMonitorOverview, type MonitorOverview } from "@/lib/actions/monitoring";
 import { fmtMinutes } from "@/lib/monitoring/report";
 import { Card, Badge, fmt, token, useLoad } from "./ui";
@@ -15,6 +15,9 @@ const KIND: Record<string, { label: string; icon: typeof Clock; tone: "red" | "a
   logged_out: { label: "Logged out", icon: Unplug, tone: "red" },
   disconnected: { label: "Disconnected", icon: Unplug, tone: "amber" },
   daily_summary: { label: "Summary", icon: FileBarChart, tone: "gold" },
+  blocked: { label: "Blocked", icon: Ban, tone: "red" },
+  unblocked: { label: "Unblocked", icon: CircleCheck, tone: "blue" },
+  blocklist_synced: { label: "Block list", icon: Ban, tone: "slate" },
 };
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }) : "—");
 
@@ -63,6 +66,24 @@ export default function MonitorTab() {
           )}
         </Card>
       ))}
+
+      {data.lines.length > 0 && (
+        <Card title={`Blocked clients (${data.blocked.length})`}>
+          {!data.blocked.length ? <p className="text-xs text-slate-400">No client is blocked on the monitored numbers.</p> : (
+            <ul className="divide-y divide-white/[0.05] rounded-lg border border-white/[0.06]">
+              {data.blocked.map((b) => (
+                <li key={`${b.line}:${b.phone}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs">
+                  <span className="min-w-0 flex items-center gap-1.5">
+                    <Ban size={12} className="text-red-400 shrink-0" aria-hidden />
+                    <span className="text-slate-200 truncate">{b.name && b.name.replace(/\D/g, "").slice(-10) !== b.phone.slice(-10) ? `${b.name} · +${b.phone}` : `+${b.phone}`}</span>
+                  </span>
+                  <span className="text-slate-400 shrink-0">line {b.line} · {b.initial ? "already blocked when monitoring started" : `since ${fmt(b.since)}`}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
 
       <Card title="Monitoring alerts" right={<span className="text-[10px] text-slate-500 flex items-center gap-1"><Activity size={11} aria-hidden /> updates every 30 s</span>}>
         {!data.events.length ? <p className="text-xs text-slate-400">No alerts yet.</p> : (

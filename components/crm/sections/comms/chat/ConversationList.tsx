@@ -76,6 +76,7 @@ export default function ConversationList({ convs, total, activeId, onOpen, lineB
                       {line && <span className="text-emerald-400/80"> · {line}</span>}
                       {s(c.assigned_to) && <span> · → {s(c.assigned_to)}</span>}
                     </span>
+                    {c.wa_blocked_at ? <span className="shrink-0 h-5 px-1.5 rounded-md grid place-items-center border border-red-500/40 bg-red-500/15 text-red-300 text-[9px] font-semibold uppercase tracking-wide" title={`Blocked on the phone since ${new Date(s(c.wa_blocked_at)).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`}>Blocked</span> : null}
                     {n > 0 && <span className="min-w-[20px] h-5 px-1.5 rounded-full grid place-items-center bg-[#c9a84c] text-black text-[10px] font-bold" aria-label={`${n} unread`}>{n > 99 ? "99+" : n}</span>}
                   </span>
                 </span>

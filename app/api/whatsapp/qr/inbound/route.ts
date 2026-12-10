@@ -14,6 +14,8 @@ import { applyDeliveryStatus, type DeliveryStatus } from "@/lib/messaging/status
 import { mediaLabel, saveInboundMedia } from "@/lib/whatsapp/media";
 import { notifyTeam } from "@/lib/notify/team";
 import { recordMonitorEvent, onMessageDeletedOrEdited, checkPhoneMessageLeakage } from "@/lib/monitoring/engine";
+import { onBlocklist } from "@/lib/monitoring/blocks";
+import { upsertContactNames, applyContactNames, type ContactNameItem } from "@/lib/whatsapp/contactSync";
 
 /** One privacy setting the QR service found hidden on a monitoring line and tried to restore. */
 interface PrivacyChange { setting?: string; from?: string; to?: string; restored?: boolean }
@@ -34,7 +36,7 @@ export async function POST(req: NextRequest) {
     if (got.length !== want.length || !timingSafeEqual(got, want)) {
       return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
     }
-    const j = (await req.json()) as { changes?: PrivacyChange[]; monitored?: boolean; event?: string; chat?: string; text?: string; fromMe?: boolean; history?: boolean; ts?: number; line?: string; type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
+    const j = (await req.json()) as { changes?: PrivacyChange[]; items?: { phone?: string; name?: string; notify?: string }[]; mode?: string; numbers?: string[]; pushName?: string; monitored?: boolean; event?: string; chat?: string; text?: string; fromMe?: boolean; history?: boolean; ts?: number; line?: string; type?: string; state?: string; reason?: string; from?: string; body?: string; id?: string; status?: string; media?: { kind?: string; mime?: string; filename?: string; b64?: string } };
     if (j.type === "state") { // QR service connection health → in-app alert (bell) + team contacts
       const st = String(j.state ?? "");
       const line = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
@@ -72,6 +74,21 @@ export async function POST(req: NextRequest) {
       await onMessageDeletedOrEdited({ line, event, chat, id: String(j.id), fromMe: j.fromMe === true, text: typeof j.text === "string" ? j.text.slice(0, 4000) : undefined });
       return NextResponse.json({ ok: true });
     }
+    if (j.type === "contacts") { // names the linked phone knows: saved contact name + WhatsApp profile name
+      const line = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
+      const items: ContactNameItem[] = (Array.isArray(j.items) ? j.items : []).slice(0, 1000)
+        .map((i) => ({ phone: String(i?.phone ?? ""), savedName: typeof i?.name === "string" ? i.name : null, profileName: typeof i?.notify === "string" ? i.notify : null }));
+      if (!items.length) return NextResponse.json({ ok: false, error: "bad_request" }, { status: 400 });
+      await runAfterResponse(async () => { if (await upsertContactNames(line, items)) await applyContactNames(items.map((i) => i.phone)); });
+      return NextResponse.json({ ok: true });
+    }
+    if (j.type === "blocklist") { // monitored line: client blocked / unblocked on the phone, or its full block list
+      const line = /^\d{1,2}$/.test(String(j.line ?? "")) ? Number(j.line) : 1;
+      const mode = j.mode === "set" || j.mode === "add" || j.mode === "remove" ? j.mode : null;
+      if (!mode || !Array.isArray(j.numbers) || j.numbers.length > 5000) return NextResponse.json({ ok: false, error: "bad_request" }, { status: 400 });
+      await onBlocklist(line, mode, j.numbers.map(String));
+      return NextResponse.json({ ok: true });
+    }
     if (j.type === "status") { // delivery / read receipt for a message we sent (QR service forwards Baileys receipts)
       if (j.id && (j.status === "delivered" || j.status === "read" || j.status === "failed")) await runAfterResponse(() => applyDeliveryStatus(j.id!, j.status as DeliveryStatus, "Not delivered"));
       return NextResponse.json({ ok: true });
@@ -86,9 +103,15 @@ export async function POST(req: NextRequest) {
         text = mediaLabel(media.kind ?? "document", text.startsWith("[") ? "" : text);
         mediaUrl = (await saveInboundMedia({ data: Buffer.from(media.b64, "base64"), mime: media.mime ?? "", filename: media.filename })) ?? undefined;
       }
+      // The customer's own WhatsApp profile name arrives with their messages → name the chat if nothing better is known.
+      const nameFromProfile = async () => {
+        if (j.fromMe || typeof j.pushName !== "string" || !j.pushName.trim()) return;
+        if (await upsertContactNames(waLine, [{ phone: from, profileName: j.pushName }])) await applyContactNames([from]);
+      };
       if (j.history) { // older message from the phone's chat history — fill the chat in, trigger nothing
         const phone = normalizePhone(from);
         if (phone && id) await recordHistoryMessage({ phone, body: text.slice(0, 4000), providerMessageId: id, mediaUrl, waLine, fromMe: Boolean(j.fromMe), at: typeof j.ts === "number" ? new Date(j.ts) : undefined });
+        await nameFromProfile();
         return;
       }
       if (j.fromMe) { // typed on the linked phone — show it in the chat, never treat it as a customer message
@@ -100,6 +123,7 @@ export async function POST(req: NextRequest) {
         return;
       }
       await processInboundWhatsapp(from, text, id, mediaUrl, waLine);
+      await nameFromProfile();
     });
     return NextResponse.json({ ok: true });
   } catch (err) {

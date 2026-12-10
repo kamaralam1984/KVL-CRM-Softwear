@@ -162,6 +162,7 @@ export function summaryText(d: LineDay): string {
     `• Still waiting > ${UNANSWERED_MIN()} min: ${r.unanswered.length}`,
     `• Active: first reply ${t(r.firstActivity)}, last reply ${t(r.lastActivity)}`,
     `• Alerts today: last seen hidden ${e.privacy ?? 0} · deleted ${e.deleted ?? 0} · edited ${e.edited ?? 0} · leakage ${e.leak ?? 0} · waiting ${e.unanswered ?? 0}`,
+    `• Clients blocked today: ${e.blocked ?? 0} · unblocked: ${e.unblocked ?? 0}`,
   ].join("\n");
 }
 

@@ -1518,3 +1518,31 @@ create table if not exists wa_monitor_events (
   unique (kind, ref)
 );
 create index if not exists wa_monitor_events_time_idx on wa_monitor_events (created_at desc);
+
+-- ── WhatsApp contact names + blocked clients (2026-12-10) ───────────────────────────
+-- Names the linked phones know: the name saved in the phone's contacts and the customer's own WhatsApp profile
+-- name (pushName). The inbox shows the best one (saved > CRM lead/customer > profile > number).
+create table if not exists wa_contacts (
+  line          int  not null,
+  phone         text not null,          -- digits with country code
+  saved_name    text,
+  profile_name  text,
+  updated_at    timestamptz not null default now(),
+  primary key (line, phone)
+);
+-- The name the CRM last filled in by itself. When contact_name differs from it a person edited the name, and the
+-- CRM never overwrites it.
+alter table conversations add column if not exists contact_name_auto text;
+-- Set while the client is blocked on the chat's WhatsApp line (monitored lines); null otherwise.
+alter table conversations add column if not exists wa_blocked_at timestamptz;
+-- Block history per monitored line: one row per block, closed when unblocked. `initial` = already blocked when
+-- monitoring started (no alert for those).
+create table if not exists wa_blocks (
+  id            bigserial primary key,
+  line          int  not null,
+  phone         text not null,
+  blocked_at    timestamptz not null default now(),
+  unblocked_at  timestamptz,
+  initial       boolean not null default false
+);
+create unique index if not exists wa_blocks_open_uidx on wa_blocks (line, phone) where unblocked_at is null;
