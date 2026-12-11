@@ -180,10 +180,21 @@ async function refreshPresence() {
     if (PRESENCE_PULSE) { await sleep(4000); await sock.sendPresenceUpdate("unavailable"); }
   } catch (err) { log.warn({ err: String(err) }, "presence refresh failed"); }
 }
+const presenceSeen = { events: 0, lastAt: null, lastUnmatched: null }; // on /status — shows whether WhatsApp still pushes presence at all
+/** The watched number a presence JID belongs to: subscribed JIDs first, then any number / LID pair learnt since. */
+function watchedNumber(jid) {
+  const j = String(jid || "").replace(/:\d+@/, "@");
+  const known = watchJids.get(j);
+  if (known) return known;
+  const n = j.endsWith("@s.whatsapp.net") ? j.split("@")[0] : j.endsWith("@lid") ? lidToPn.get(j) : null;
+  if (n && watched[n]) { watchJids.set(j, n); return n; }
+  return null;
+}
 function onPresence({ id, presences }) {
+  presenceSeen.events++; presenceSeen.lastAt = Date.now();
   for (const [jid, p] of Object.entries(presences || {})) {
-    const n = watchJids.get(String(jid).replace(/:\d+@/, "@")) ?? watchJids.get(String(id).replace(/:\d+@/, "@"));
-    if (!n || !watched[n]) continue;
+    const n = watchedNumber(jid) ?? watchedNumber(id);
+    if (!n || !watched[n]) { presenceSeen.lastUnmatched = String(jid); continue; }
     const kind = p?.lastKnownPresence;
     const w = watched[n];
     w.presence = kind === "available" ? "online" : kind === "composing" ? "typing" : kind === "recording" ? "recording" : kind === "unavailable" ? "offline" : w.presence;
@@ -631,7 +642,7 @@ http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/status") {
       const w = warmupCap();
-      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null, receiveOnly: RECEIVE_ONLY, manualOnly: MANUAL_ONLY, ...(PRIVACY_GUARD ? { privacy } : {}), ...(WATCH.length ? { watched } : {}) });
+      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null, receiveOnly: RECEIVE_ONLY, manualOnly: MANUAL_ONLY, ...(PRIVACY_GUARD ? { privacy } : {}), ...(WATCH.length ? { watched, presenceSeen } : {}) });
     }
 
     if (RECEIVE_ONLY && req.method === "POST" && (url.pathname === "/send" || url.pathname === "/delete")) return json(res, 403, { ok: false, error: RECEIVE_ONLY_ERROR });

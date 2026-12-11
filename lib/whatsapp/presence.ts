@@ -16,6 +16,16 @@ export function lastSeenText(lastSeen: number, now = Date.now()): string {
   return `last seen ${new Date(lastSeen).toLocaleDateString("en-IN", { timeZone: TZ, day: "numeric", month: "short" })} at ${time}`;
 }
 
+/**
+ * A message typed on the line's own phone proves it was on WhatsApp at that moment. WhatsApp sometimes stops pushing
+ * presence to the watching line for hours, so "last seen" is the later of the reported last seen and that message.
+ */
+export function withPhoneActivity(p: WaPresence | undefined, lastPhoneAt: number | null): WaPresence | undefined {
+  if (lastPhoneAt == null) return p;
+  if (!p) return { status: "unknown", lastSeen: lastPhoneAt, at: null };
+  return p.lastSeen != null && p.lastSeen >= lastPhoneAt ? p : { ...p, lastSeen: lastPhoneAt };
+}
+
 /** What to show for a presence right now, or null when nothing reliable is known. */
 export function presenceText(p: WaPresence | undefined, now = Date.now()): { text: string; live: boolean } | null {
   if (!p) return null;

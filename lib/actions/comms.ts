@@ -19,7 +19,7 @@ import { normalizePhone } from "@/lib/identity/resolve";
 import { waEnv } from "@/lib/whatsapp/config";
 import { whatsappProvider, qrLines, isReceiveOnlyLine, receiveOnlyNumbers, manualOnlyNumbers, mediaKind } from "@/lib/messaging/whatsappProviders";
 import { storedMediaId, mediaLabel } from "@/lib/whatsapp/media";
-import type { WaPresence } from "@/lib/whatsapp/presence";
+import { withPhoneActivity, type WaPresence } from "@/lib/whatsapp/presence";
 
 type Row = Record<string, unknown>;
 const ok = async (t: string | undefined, a: "read" | "create" | "update" | "delete") => assertCan(t, "automation", a);
@@ -366,7 +366,15 @@ export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
         return { line: i + 1, number: "", state: "unreachable" };
       }
     }));
-    return lines.map((l) => (l.number && seen.has(l.number) ? { ...l, presence: seen.get(l.number) } : l));
+    // Last message typed on a watched line's own phone (see withPhoneActivity) — keeps "last seen" right when WhatsApp stops pushing presence.
+    const db = getDb();
+    return await Promise.all(lines.map(async (l) => {
+      if (!l.number || !seen.has(l.number)) return l;
+      const { data } = await db.from("messages").select("created_at").eq("wa_line", l.line).eq("direction", "outbound").eq("sent_by", "phone")
+        .order("created_at", { ascending: false }).limit(1);
+      const at = data?.[0]?.created_at ? Date.parse(String(data[0].created_at)) : NaN;
+      return { ...l, presence: withPhoneActivity(seen.get(l.number), Number.isFinite(at) ? at : null) };
+    }));
   } catch (e) { fail(e); return []; }
 }
 

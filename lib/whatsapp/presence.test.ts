@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastSeenText, presenceText, PRESENCE_STALE_MS } from "./presence";
+import { lastSeenText, presenceText, withPhoneActivity, PRESENCE_STALE_MS } from "./presence";
 
 // 2026-12-10 15:00 IST
 const NOW = Date.UTC(2026, 11, 10, 9, 30);
@@ -28,5 +28,22 @@ describe("lastSeenText (IST days)", () => {
     expect(lastSeenText(Date.UTC(2026, 11, 9, 18, 45), NOW)).toBe("last seen today at 12:15 am"); // 00:15 IST on the 10th
     expect(lastSeenText(Date.UTC(2026, 11, 9, 14, 0), NOW)).toBe("last seen yesterday at 7:30 pm");
     expect(lastSeenText(Date.UTC(2026, 11, 7, 6, 0), NOW)).toBe("last seen 7 Dec at 11:30 am");
+  });
+});
+
+describe("withPhoneActivity", () => {
+  const phoneAt = NOW - 600_000; // 2:50 pm IST
+  it("a newer message typed on the phone moves last seen forward", () => {
+    const p = withPhoneActivity({ status: "offline", lastSeen: NOW - 86_400_000, at: NOW - 3_600_000 }, phoneAt);
+    expect(presenceText(p, NOW)?.text).toBe("last seen today at 2:50 pm");
+  });
+  it("keeps a later reported last seen, and a fresh online", () => {
+    const later = { status: "offline" as const, lastSeen: NOW - 60_000, at: NOW };
+    expect(withPhoneActivity(later, phoneAt)).toBe(later);
+    expect(presenceText(withPhoneActivity({ status: "online", lastSeen: null, at: NOW }, phoneAt), NOW)).toEqual({ text: "online", live: true });
+  });
+  it("works without any presence, and without phone activity", () => {
+    expect(presenceText(withPhoneActivity(undefined, phoneAt), NOW)?.text).toBe("last seen today at 2:50 pm");
+    expect(withPhoneActivity(undefined, null)).toBeUndefined();
   });
 });
