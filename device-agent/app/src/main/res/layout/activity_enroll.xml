@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/ink" android:fillViewport="true">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="28dp" android:gravity="center_horizontal">
+
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/app_name" android:textColor="@color/gold"
+            android:textSize="22sp" android:textStyle="bold" android:layout_marginTop="40dp"/>
+
+        <TextView android:id="@+id/subtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="This is a company-owned, monitored device. Enter the enrolment code from your admin."
+            android:textColor="@color/muted" android:textSize="14sp"
+            android:gravity="center" android:layout_marginTop="12dp" android:layout_marginBottom="28dp"/>
+
+        <EditText android:id="@+id/code" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="8-digit code" android:textColorHint="@color/muted"
+            android:inputType="number" android:maxLength="8" android:textColor="@color/white"
+            android:textSize="24sp" android:gravity="center" android:letterSpacing="0.3"/>
+
+        <Button android:id="@+id/connect" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Connect this phone" android:textColor="@color/ink"
+            android:backgroundTint="@color/gold" android:layout_marginTop="24dp"/>
+
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="" android:textColor="@color/muted" android:textSize="13sp"
+            android:gravity="center" android:layout_marginTop="20dp"/>
+    </LinearLayout>
+</ScrollView>

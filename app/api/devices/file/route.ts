@@ -19,9 +19,10 @@ export async function GET(req: NextRequest) {
   if (!row) return new NextResponse("Not found", { status: 404 });
   const buf: Buffer = Buffer.isBuffer(row.data) ? Buffer.from(row.data) : Buffer.from(row.data as unknown as ArrayBuffer);
   const name = String(row.filename || "recording").replace(/[^\w.\- ]/g, "_");
+  const download = req.nextUrl.searchParams.get("dl") === "1";
   const headers: Record<string, string> = {
     "Content-Type": row.mime || "application/octet-stream",
-    "Content-Disposition": `inline; filename="${name}"`,
+    "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${name}"`,
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "sandbox; default-src 'none'; media-src 'self'; img-src 'self'",
     "Cache-Control": "private, no-store",

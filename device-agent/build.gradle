@@ -1,0 +1,8 @@
+// Top-level build file. Pin AGP to the same version the CRM app uses.
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:8.13.0' }
+}
+allprojects {
+    // repositories are declared in settings.gradle (FAIL_ON_PROJECT_REPOS)
+}

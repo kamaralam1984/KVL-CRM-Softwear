@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Smartphone, BatteryCharging, Battery, Wifi, WifiOff, Bell, Phone, MapPin, Activity,
-  ShieldAlert, Plus, RefreshCw, Lock, LockOpen, Mic, ScreenShare, PhoneMissed, PhoneIncoming, PhoneOutgoing, Copy, X,
+  ShieldAlert, Plus, RefreshCw, Lock, LockOpen, Mic, ScreenShare, PhoneMissed, PhoneIncoming, PhoneOutgoing, Copy, X, Download,
 } from "lucide-react";
 import {
   listDevices, createDevice, regenEnrollCode, deviceEvents, deviceFiles, sendDeviceCommand,
@@ -226,6 +226,8 @@ function DeviceDrawer({ deviceId, superAdmin, onClose, onChange, toast }: { devi
               ))}
             </div>
 
+            <DownloadBar deviceId={deviceId} />
+
             <div className="flex-1 overflow-y-auto p-3">
               {tab === "recording" ? <RecordingList files={files} />
                 : events.length === 0 ? <p className="text-xs text-slate-500 text-center mt-8">Nothing here yet.</p>
@@ -288,13 +290,33 @@ function EventList({ tab, events }: { tab: Tab; events: DeviceEventView[] }) {
   );
 }
 
+function DownloadBar({ deviceId }: { deviceId: string }) {
+  // The export route is admin-session-gated (cookie), so a plain link downloads the CSV in the browser.
+  const link = (kind: string) => `/api/devices/export?deviceId=${deviceId}&kind=${kind}`;
+  const items: { k: string; label: string }[] = [
+    { k: "calls", label: "Calls" }, { k: "whatsapp", label: "WhatsApp" },
+    { k: "messages", label: "All messages" }, { k: "locations", label: "Locations" }, { k: "all", label: "Everything" },
+  ];
+  return (
+    <div className="flex items-center gap-1.5 px-3 py-2 border-b border-white/10 overflow-x-auto">
+      <span className="text-[10px] text-slate-500 shrink-0 flex items-center gap-1"><Download size={12} aria-hidden /> Export CSV:</span>
+      {items.map((i) => (
+        <a key={i.k} href={link(i.k)} className="shrink-0 px-2 py-1 rounded-md text-[10px] font-medium bg-white/[0.05] text-slate-300 hover:bg-white/10 hover:text-white">{i.label}</a>
+      ))}
+    </div>
+  );
+}
+
 function RecordingList({ files }: { files: DeviceFileView[] }) {
   if (files.length === 0) return <p className="text-xs text-slate-500 text-center mt-8">No call recordings yet. The agent uploads the phone&apos;s own recorder files; turn on auto call recording on the phone.</p>;
   return (
     <ul className="flex flex-col gap-2">
       {files.map((f) => (
         <li key={f.id} className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2">
-          <p className="text-[11px] text-slate-300 truncate mb-1.5">{f.filename || "recording"} · {timeFmt(f.at)}</p>
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <p className="text-[11px] text-slate-300 truncate">{f.filename || "recording"} · {timeFmt(f.at)}</p>
+            <a href={`/api/devices/file?id=${f.id}&dl=1`} className="shrink-0 text-slate-400 hover:text-white" aria-label="Download recording" title="Download"><Download size={14} /></a>
+          </div>
           <audio controls preload="none" className="w-full h-9" src={`/api/devices/file?id=${f.id}`}>Your browser can&apos;t play this file.</audio>
         </li>
       ))}

@@ -15,7 +15,12 @@ export async function POST(req: NextRequest) {
   if (!body) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   try {
     const { commands, accepted } = await syncDevice(dev, body);
-    return NextResponse.json({ ok: true, accepted, commands });
+    // Silent self-update: when a newer signed agent build is published, set AGENT_LATEST_VERSION_CODE (the new
+    // versionCode) + AGENT_APK_URL (https) in the CRM env; every phone then updates itself on its next sync.
+    const code = Number(process.env.AGENT_LATEST_VERSION_CODE);
+    const apkUrl = process.env.AGENT_APK_URL;
+    const agent = Number.isFinite(code) && code > 0 && apkUrl?.startsWith("https://") ? { code, url: apkUrl } : undefined;
+    return NextResponse.json({ ok: true, accepted, commands, ...(agent ? { agent } : {}) });
   } catch (err) {
     console.error("[devices] sync failed:", err);
     return NextResponse.json({ error: "server_error" }, { status: 500 });

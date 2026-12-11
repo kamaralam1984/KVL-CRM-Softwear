@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Maxness Device Agent</string>
+    <string name="admin_desc">Lets your company manage this company-owned phone (lock, locate, and remove the agent). Shown to you; monitoring runs only on company devices.</string>
+</resources>

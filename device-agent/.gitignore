@@ -1,0 +1,6 @@
+# Gradle / Android build output
+build/
+.gradle/
+local.properties
+*.apk
+# Keep the wrapper jar and sources
