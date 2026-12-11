@@ -347,11 +347,14 @@ export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
     const ro = receiveOnlyNumbers(env), mo = manualOnlyNumbers(env);
     // A line can watch other numbers' presence (WHATSAPP_QR_WATCH_PRESENCE) — attach it to the line with that number.
     const seen = new Map<string, WaPresence>();
+    const phoneActive = new Map<number, number>(); // line → last activity of its own phone, as that line reports it
     const lines: WaLineInfo[] = await Promise.all(qrLines(env).map(async (url, i) => {
       try {
         const r = await fetch(`${url}/status`, { headers: { Authorization: `Bearer ${env.WHATSAPP_QR_SECRET}` }, signal: AbortSignal.timeout(4_000) });
-        const j = (await r.json().catch(() => ({}))) as { me?: string | null; state?: string; receiveOnly?: boolean; manualOnly?: boolean; watched?: Record<string, { presence?: string; lastSeen?: unknown; at?: unknown }> };
+        const j = (await r.json().catch(() => ({}))) as { me?: string | null; state?: string; receiveOnly?: boolean; manualOnly?: boolean; phoneActiveAt?: unknown; watched?: Record<string, { presence?: string; lastSeen?: unknown; at?: unknown }> };
         const number = String(j.me ?? "").split(":")[0].split("@")[0].replace(/\D/g, "");
+        const pa = num(j.phoneActiveAt);
+        if (pa != null) phoneActive.set(i + 1, pa);
         if (j.state === "open" && j.watched && typeof j.watched === "object") {
           for (const [key, p] of Object.entries(j.watched)) {
             const n = key.replace(/\D/g, "");
@@ -366,14 +369,16 @@ export async function getWaLineNumbers(token?: string): Promise<WaLineInfo[]> {
         return { line: i + 1, number: "", state: "unreachable" };
       }
     }));
-    // Last message typed on a watched line's own phone (see withPhoneActivity) — keeps "last seen" right when WhatsApp stops pushing presence.
+    // A watched line's own phone activity (see withPhoneActivity): the last message typed on it, or the last chat it
+    // opened as that line reports it — keeps "last seen" right when WhatsApp stops pushing presence.
     const db = getDb();
     return await Promise.all(lines.map(async (l) => {
       if (!l.number || !seen.has(l.number)) return l;
       const { data } = await db.from("messages").select("created_at").eq("wa_line", l.line).eq("direction", "outbound").eq("sent_by", "phone")
         .order("created_at", { ascending: false }).limit(1);
-      const at = data?.[0]?.created_at ? Date.parse(String(data[0].created_at)) : NaN;
-      return { ...l, presence: withPhoneActivity(seen.get(l.number), Number.isFinite(at) ? at : null) };
+      const typed = data?.[0]?.created_at ? Date.parse(String(data[0].created_at)) : NaN;
+      const at = Math.max(Number.isFinite(typed) ? typed : 0, phoneActive.get(l.line) ?? 0);
+      return { ...l, presence: withPhoneActivity(seen.get(l.number), at > 0 ? at : null) };
     }));
   } catch (e) { fail(e); return []; }
 }

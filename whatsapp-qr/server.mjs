@@ -176,9 +176,19 @@ async function refreshPresence() {
       const lid = await sock.signalRepository?.lidMapping?.getLIDForPN(pn).catch(() => null);
       if (lid) watchJids.set(String(lid).replace(/:\d+@/, "@"), n);
       await sock.presenceSubscribe(pn);
+      if (lid) await sock.presenceSubscribe(String(lid).replace(/:\d+@/, "@")); // LID-addressed accounts may only answer this one
     }
     if (PRESENCE_PULSE) { await sleep(4000); await sock.sendPresenceUpdate("unavailable"); }
   } catch (err) { log.warn({ err: String(err) }, "presence refresh failed"); }
+}
+// This number's own phone activity, seen from this linked device: a chat opened (its read receipt reaches every
+// device of the number) or a message typed on the phone. Shown as "last seen" when the watching line gets no
+// presence — WhatsApp often stops pushing presence between two numbers for hours. Saved in kvl-meta (≤ 1 write/min).
+let phoneSavedAt = 0;
+function notePhoneActive(at) {
+  if (!Number.isFinite(at) || at > Date.now() + 60_000 || at <= (meta.phoneActiveAt ?? 0)) return;
+  meta.phoneActiveAt = at;
+  if (Date.now() - phoneSavedAt > 60_000) { phoneSavedAt = Date.now(); saveMeta(meta); }
 }
 const presenceSeen = { events: 0, lastAt: null, lastUnmatched: null }; // on /status — shows whether WhatsApp still pushes presence at all
 /** The watched number a presence JID belongs to: subscribed JIDs first, then any number / LID pair learnt since. */
@@ -306,7 +316,12 @@ async function start() {
   // Baileys status: 3 = DELIVERY_ACK, 4 = READ, 5 = PLAYED, 0 = ERROR
   sock.ev.on("messages.update", (updates) => {
     for (const u of updates) {
-      if (!u.key?.fromMe) continue;
+      // READ on a message we received = this number's own phone (another of its devices) opened that chat.
+      if (!u.key?.fromMe) {
+        const st = u.update?.status;
+        if (st === 4 || st === 5) notePhoneActive(Number(u.update?.messageTimestamp ?? 0) * 1000 || Date.now());
+        continue;
+      }
       const st = u.update?.status;
       const mapped = st === 3 ? "delivered" : st === 4 || st === 5 ? "read" : st === 0 ? "failed" : null;
       if (mapped) forwardStatus(u.key.id, mapped);
@@ -320,6 +335,7 @@ async function start() {
     // and only when recent — so a reconnect never loses messages, but old ones aren't replayed.
     for (const m of messages) {
       if (type === "notify" && MONITORED && reportDeleteOrEdit(m)) continue;
+      if (type === "notify" && m.key.fromMe && !sentIds.has(m.key.id)) notePhoneActive(Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) * 1000 || Date.now());
       if (type === "notify") { if (!(m.key.fromMe && sentIds.has(m.key.id))) mirror(m).catch((err) => log.warn({ err: String(err) }, "mirror failed")); continue; }
       if (type !== "append") continue;
       const ts = Number(m.messageTimestamp?.toNumber?.() ?? m.messageTimestamp ?? 0) * 1000;
@@ -642,7 +658,7 @@ http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/status") {
       const w = warmupCap();
-      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null, receiveOnly: RECEIVE_ONLY, manualOnly: MANUAL_ONLY, ...(PRIVACY_GUARD ? { privacy } : {}), ...(WATCH.length ? { watched, presenceSeen } : {}) });
+      return json(res, 200, { ok: true, line: LINE, state: state.conn, me: state.me, sentToday: state.sentToday, dailyCap: effectiveCap(), maxCap: DAILY_CAP, warmup: Number.isFinite(w) && w < DAILY_CAP, linkedDays: meta.firstLinkedAt ? Math.floor((Date.now() - meta.firstLinkedAt) / 86_400_000) : null, receiveOnly: RECEIVE_ONLY, manualOnly: MANUAL_ONLY, phoneActiveAt: meta.phoneActiveAt ?? null, ...(PRIVACY_GUARD ? { privacy } : {}), ...(WATCH.length ? { watched, presenceSeen } : {}) });
     }
 
     if (RECEIVE_ONLY && req.method === "POST" && (url.pathname === "/send" || url.pathname === "/delete")) return json(res, 403, { ok: false, error: RECEIVE_ONLY_ERROR });
