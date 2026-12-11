@@ -1546,3 +1546,70 @@ create table if not exists wa_blocks (
   initial       boolean not null default false
 );
 create unique index if not exists wa_blocks_open_uidx on wa_blocks (line, phone) where unblocked_at is null;
+
+-- ── Company devices: Maxness Device Agent (2026-12-11) ──────────────────────────────
+-- Company-owned Android phones running the Device Agent (device-agent/, docs/DEVICE_AGENT.md). The agent is the
+-- phone's Device Owner, shows a permanent "company device — monitored" notification, and syncs notifications, calls,
+-- location and phone health. Only a Super Admin can release a phone (the agent then removes itself as owner).
+-- Enrolment: an admin creates the device → one-time 8-digit code (hashed, 30 min) → the agent exchanges it for a
+-- device token (only its sha256 is stored).
+create table if not exists company_devices (
+  id                 uuid primary key default gen_random_uuid(),
+  name               text not null,
+  assigned_to        text not null default '',
+  status             text not null default 'pending' check (status in ('pending', 'active', 'released')),
+  enroll_code_hash   text,
+  enroll_expires_at  timestamptz,
+  token_hash         text unique,
+  model              text not null default '',
+  android            text not null default '',
+  agent_version      text not null default '',
+  state              jsonb not null default '{}'::jsonb,   -- battery, network, SIM, permissions, owner/kiosk flags
+  last_seen_at       timestamptz,
+  offline_alerted_at timestamptz,
+  enrolled_at        timestamptz,
+  released_at        timestamptz,
+  created_by         text not null default '',
+  created_at         timestamptz not null default now()
+);
+-- notification | call | location | health | alert. (device_id, kind, dedupe) is unique so an agent retry never duplicates.
+create table if not exists device_events (
+  id         bigserial primary key,
+  device_id  uuid not null references company_devices(id) on delete cascade,
+  kind       text not null,
+  at         timestamptz not null,
+  dedupe     text not null,
+  data       jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  unique (device_id, kind, dedupe)
+);
+create index if not exists device_events_dev_time_idx on device_events (device_id, kind, at desc);
+-- Call recordings (the phone's own recorder files) and screen frames (only while an admin views the screen).
+create table if not exists device_files (
+  id         uuid primary key default gen_random_uuid(),
+  device_id  uuid not null references company_devices(id) on delete cascade,
+  kind       text not null check (kind in ('recording', 'screen')),
+  at         timestamptz not null,
+  dedupe     text not null,
+  mime       text not null,
+  filename   text not null default '',
+  size       int  not null,
+  data       bytea not null,
+  created_at timestamptz not null default now(),
+  unique (device_id, kind, dedupe)
+);
+create index if not exists device_files_dev_time_idx on device_files (device_id, kind, at desc);
+-- Admin → phone commands (release, kiosk_on/off, screen, locate), picked up on the agent's next sync.
+create table if not exists device_commands (
+  id         bigserial primary key,
+  device_id  uuid not null references company_devices(id) on delete cascade,
+  kind       text not null,
+  args       jsonb not null default '{}'::jsonb,
+  status     text not null default 'pending' check (status in ('pending', 'sent', 'done', 'failed')),
+  result     text not null default '',
+  created_by text not null default '',
+  created_at timestamptz not null default now(),
+  sent_at    timestamptz,
+  done_at    timestamptz
+);
+create index if not exists device_commands_pending_idx on device_commands (device_id) where status in ('pending', 'sent');

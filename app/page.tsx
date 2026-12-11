@@ -37,6 +37,7 @@ import Social from "@/components/crm/sections/Social";
 import SEO from "@/components/crm/sections/SEO";
 import AdminPanel from "@/components/crm/sections/AdminPanel";
 import SuperAdminPanel from "@/components/crm/sections/SuperAdminPanel";
+import Devices from "@/components/crm/sections/Devices";
 import KVlHelpdesk from "@/components/crm/sections/KVlHelpdesk";
 import KVlMail from "@/components/crm/sections/KVlMail";
 import KVlCommerce from "@/components/crm/sections/KVlCommerce";
@@ -105,6 +106,7 @@ const sectionMap: Record<string, React.ComponentType> = {
   settings:    Settings,
   admin:       AdminPanel,
   superadmin:  SuperAdminPanel,
+  devices:     Devices,
   helpdesk:    KVlHelpdesk,
   mail:        KVlMail,
   commerce:    KVlCommerce,

@@ -5,7 +5,7 @@ import {
   GitBranch, MessageCircle, Mail, UserCheck, BarChart3, ChevronDown,
   Wallet, Zap, Brain, Settings, ChevronLeft, ChevronRight,
   LogOut, MapPin, Shield, Lock, Crown, Megaphone, Search, Share2, MessagesSquare, Headphones, ShoppingBag, Layout, Target, Gauge, Bot, FileText, Radar, Star,
-  GraduationCap, Users2, Webhook, ClipboardList, Video, Inbox,
+  GraduationCap, Users2, Webhook, ClipboardList, Video, Inbox, Smartphone,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import type { PlanFeatureMap, FeatureKey } from "@/lib/superAdmin";
@@ -116,6 +116,7 @@ function loadCollapsedGroups(): string[] {
 }
 
 const adminSection: NavItem      = { id: "admin",      label: "Admin Panel", icon: Shield };
+const devicesSection: NavItem    = { id: "devices",    label: "Devices",     icon: Smartphone };
 const superAdminSection: NavItem = { id: "superadmin", label: "Super Admin", icon: Crown  };
 
 interface AuthUser { id: string; name: string; email: string; role: string; avatar: string }
@@ -146,7 +147,7 @@ export default function Sidebar({ activeSection, onSectionChange, collapsed, onT
   };
   const groups: NavGroup[] = [
     ...menuSections,
-    ...(isAdmin ? [{ label: "Administration", items: isSuperAdmin ? [adminSection, superAdminSection] : [adminSection] }] : []),
+    ...(isAdmin ? [{ label: "Administration", items: isSuperAdmin ? [adminSection, devicesSection, superAdminSection] : [adminSection, devicesSection] }] : []),
   ];
   // Real unread-message count for the WhatsApp badge (replaces the old hardcoded "3"); refreshed while the tab is visible.
   const [waUnread, setWaUnread] = useState(0);

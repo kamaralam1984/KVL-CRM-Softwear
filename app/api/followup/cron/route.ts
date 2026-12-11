@@ -11,6 +11,7 @@ import { runDueSteps, runAiNudges } from "@/lib/followup/engine";
 import { runDueReminders } from "@/lib/reminders/engine";
 import { runDueBroadcasts } from "@/lib/whatsapp/broadcast";
 import { runMonitor } from "@/lib/monitoring/engine";
+import { runDeviceWatch } from "@/lib/devices/store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -27,7 +28,8 @@ export async function POST(req: NextRequest) {
     const reminders = await runDueReminders(now);
     const broadcasts = await runDueBroadcasts(now, 20_000); // WhatsApp bulk broadcasts keep moving when nobody has the tab open
     const monitor = await runMonitor(now); // never throws
-    return NextResponse.json({ ok: true, steps, nudges, reminders, broadcasts, monitor });
+    const devices = await runDeviceWatch(now); // company-device offline alerts; never throws
+    return NextResponse.json({ ok: true, steps, nudges, reminders, broadcasts, monitor, devices });
   } catch (err) {
     console.error("[followup] cron error:", err);
     return NextResponse.json({ ok: false, error: "internal_error" }, { status: 500 });
