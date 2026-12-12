@@ -20,5 +20,5 @@ public final class Config {
     public static final int NOTIF_ID = 4201;
     public static final String NOTIF_CHANNEL = "maxness_agent";
 
-    public static final String AGENT_VERSION = "1.0";
+    public static final String AGENT_VERSION = "1.1";
 }

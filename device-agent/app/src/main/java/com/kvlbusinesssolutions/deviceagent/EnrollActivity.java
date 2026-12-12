@@ -93,8 +93,14 @@ public class EnrollActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 29 && !has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) missing.add("Background location");
         if (!NotifListener.isConnected()) missing.add("Notification access");
         if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) missing.add("All-files (for call recordings)");
+        if (!batteryExempt()) missing.add("Battery: unrestricted (else it goes offline when the screen is off)");
         if (missing.isEmpty()) return "All set. Monitoring is active.";
         return "Still needed: " + TextUtils.join(", ", missing) + ".\nTap the button to grant them.";
+    }
+
+    private boolean batteryExempt() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
     }
 
     private boolean has(String p) { return checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED; }
@@ -120,6 +126,11 @@ public class EnrollActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
             try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
             catch (Exception e) { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+            return;
+        }
+        if (!batteryExempt()) {
+            try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+            catch (Exception e) { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
             return;
         }
         status.setText("All set. Monitoring is active.");

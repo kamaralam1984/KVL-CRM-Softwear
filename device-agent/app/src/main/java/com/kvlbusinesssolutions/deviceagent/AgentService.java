@@ -12,6 +12,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -38,6 +40,17 @@ public final class AgentService extends Service {
     private Updater updater;
     private final List<JSONObject> pendingAcks = new ArrayList<>();
     private volatile boolean running = false;
+    private volatile long lastLoopAt = 0;            // elapsedRealtime of the last loop start (counts deep sleep)
+    private PowerManager.WakeLock wakeLock;
+    private static volatile AgentService instance;   // lets HeartbeatReceiver poke a live service without restarting it
+
+    /** Called by the heartbeat alarm. Returns false when no service is alive (the caller then starts one). */
+    static boolean poke() {
+        AgentService s = instance;
+        if (s == null || !s.running || s.handler == null) return false;
+        s.handler.post(s::loopIfDue);
+        return true;
+    }
 
     public static void start(Context ctx) {
         Intent i = new Intent(ctx.getApplicationContext(), AgentService.class);
@@ -62,6 +75,12 @@ public final class AgentService extends Service {
         thread = new HandlerThread("maxness-agent");
         thread.start();
         handler = new Handler(thread.getLooper());
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null) {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "maxness:sync");
+            wakeLock.setReferenceCounted(false);
+        }
+        instance = this;
     }
 
     @Override
@@ -73,13 +92,27 @@ public final class AgentService extends Service {
         return START_STICKY; // Android restarts the service if it's killed
     }
 
+    /** Alarm and Handler ticks can both arrive; skip one that lands right after a sync. */
+    private void loopIfDue() {
+        if (SystemClock.elapsedRealtime() - lastLoopAt >= Config.SYNC_INTERVAL_MS - 20_000L) loop();
+    }
+
     private void loop() {
+        handler.removeCallbacksAndMessages(null); // one pending tick at a time
+        lastLoopAt = SystemClock.elapsedRealtime();
+        // Hold the CPU awake only for this round (bounded), so the sync can finish with the screen off.
+        if (wakeLock != null) wakeLock.acquire(90_000L);
         try {
             if (prefs.enrolled()) syncOnce();
         } catch (Exception e) {
             Log.w(TAG, "sync loop error: " + e);
         } finally {
-            if (running) handler.postDelayed(this::loop, Config.SYNC_INTERVAL_MS);
+            if (running) {
+                // The Handler covers the awake phone; the alarm wakes a sleeping one (Handler time stops in deep sleep).
+                handler.postDelayed(this::loopIfDue, Config.SYNC_INTERVAL_MS);
+                HeartbeatReceiver.schedule(this, Config.SYNC_INTERVAL_MS);
+            }
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         }
     }
 
@@ -175,6 +208,10 @@ public final class AgentService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        if (instance == this) instance = null;
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        // Not a release: if Android killed us, the alarm brings the agent back (it no-ops once un-enrolled).
+        if (prefs != null && prefs.enrolled()) HeartbeatReceiver.schedule(this, Config.SYNC_INTERVAL_MS);
         if (thread != null) thread.quitSafely();
         super.onDestroy();
     }
