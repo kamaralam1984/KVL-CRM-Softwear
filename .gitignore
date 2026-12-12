@@ -45,3 +45,5 @@ next-env.d.ts
 # shared/versioned, so they're the one exception kept out of this ignore.
 .claude/*
 !.claude/skills/
+# Local-only skill (server layout) — never commit
+.claude/skills/deploy-sites/
