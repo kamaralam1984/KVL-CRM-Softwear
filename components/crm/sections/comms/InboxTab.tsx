@@ -20,6 +20,23 @@ const Tick = ({ status }: { status: string }) =>
 
 const NEAR_BOTTOM = 120;
 
+// Older WhatsApp lines stored "[message]" for content they couldn't read. Most are the empty album container
+// WhatsApp sends just before a batch of photos/videos (which arrive as their own messages) — those are hidden;
+// any other one is shown as a plain notice instead of the raw placeholder.
+const LEGACY_PLACEHOLDER = /^\[message\]( \(.*\))?$/;
+const isLegacyPlaceholder = (m: Row) => !s(m.media_url) && LEGACY_PLACEHOLDER.test(s(m.body).trim());
+const ALBUM_GAP_MS = 15_000;
+function withoutAlbumContainers(thread: Row[]): Row[] {
+  const at = (m: Row) => new Date(s(m.created_at)).getTime();
+  return thread.filter((m, i) => {
+    if (!isLegacyPlaceholder(m)) return true;
+    for (let j = i + 1; j < thread.length && at(thread[j]) - at(m) <= ALBUM_GAP_MS; j++) {
+      if (thread[j].direction === m.direction && mediaOf(thread[j])) return false;
+    }
+    return true;
+  });
+}
+
 // The number tabs arrive after the chats (the server asks each WhatsApp line for its status, up to ~4 s).
 // Remember whether this account has several lines — in memory for this visit, plus a yes/no flag in this
 // browser for the next one (no chat data is stored) — and hold the row's space until they arrive, so the
@@ -144,6 +161,8 @@ export default function InboxTab() {
   const copy = async (text: string) => {
     try { await navigator.clipboard.writeText(text); setNote("Copied."); } catch { setNote("Couldn't copy — select the text instead."); }
   };
+
+  const shownThread = useMemo(() => withoutAlbumContainers(thread), [thread]);
 
   // Every attachment in the open chat: photos/videos feed the full-screen viewer (in chat order).
   const { viewerItems, gallery, viewerIndexOf } = useMemo(() => {
@@ -270,11 +289,12 @@ export default function InboxTab() {
                     </div>
                   )}
                   {!loadingThread && thread.length === 0 && <p className="mt-10 text-center text-[11px] text-slate-500">No messages in this chat yet.</p>}
-                  {thread.map((m, i) => {
+                  {shownThread.map((m, i) => {
                     const id = s(m.id), out = m.direction === "outbound", deleted = s(m.status) === "deleted";
                     const info = deleted ? null : mediaOf(m);
-                    const text = info ? info.caption : s(m.body);
-                    const newDay = i === 0 || dayKey(m.created_at) !== dayKey(thread[i - 1].created_at);
+                    const legacy = isLegacyPlaceholder(m);
+                    const text = info ? info.caption : legacy ? "" : s(m.body);
+                    const newDay = i === 0 || dayKey(m.created_at) !== dayKey(shownThread[i - 1].created_at);
                     const vi = viewerIndexOf.get(id);
                     const actions = !deleted && (
                       // Phone: tap a message to show its Copy / Delete; desktop: on hover / keyboard focus.
@@ -293,6 +313,7 @@ export default function InboxTab() {
                             {deleted ? <span className="italic text-slate-500 flex items-center gap-1 px-2 py-0.5"><Ban size={12} aria-hidden /> This message was deleted</span> : <>
                               {info && <MessageMedia info={info} onOpen={vi != null ? () => setViewer(vi) : undefined} onLoad={onMediaLoad} />}
                               {text && <p className={`whitespace-pre-wrap break-words ${info ? "px-2 pt-1" : ""}`}><Linkified text={text} /></p>}
+                              {legacy && <span className="italic text-slate-500 text-[12px] sm:text-[11px]">This message type isn&apos;t shown here — see the phone</span>}
                             </>}
                             {confirmMsg === id && (
                               <div role="alert" className="mt-1.5 pt-1.5 border-t border-white/10 flex flex-wrap items-center gap-1.5 px-1">
